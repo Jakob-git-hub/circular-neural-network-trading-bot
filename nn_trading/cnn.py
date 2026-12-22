@@ -46,14 +46,17 @@ class CircularNeuralNetwork(nn.Module):
         # Input projection: features -> initial node activation
         self.input_proj = nn.Linear(n_features, n_nodes)
 
-    def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+    def forward(
+        self, x: torch.Tensor, mode: str = "fixed"
+    ) -> dict[str, torch.Tensor]:
         # x: [batch, n_features]
         h0 = torch.tanh(self.input_proj(x))
-        h_final, states = self.dynamics(h0)
+        h_final, states = self.dynamics(h0, mode=mode)
         out = self.readout(states)
         out["pc_loss"] = self.predictive_coding(states)["pc_loss"]
         out["h_final"] = h_final
         out["states"] = states
+        out["mode"] = mode
         return out
 
     def prune(self, **kwargs) -> int:
@@ -67,6 +70,9 @@ class CircularNeuralNetwork(nn.Module):
 
     def dale_penalty(self) -> torch.Tensor:
         return self.graph.dale_penalty()
+
+    def enforce_dale(self) -> None:
+        self.graph.enforce_dale()
 
     def parameters_with_graph(self):
         """All trainable parameters including graph weights."""

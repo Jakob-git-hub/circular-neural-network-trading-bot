@@ -64,7 +64,12 @@ class MixedActivation(nn.Module):
 class DiffusionDynamics(nn.Module):
     """Iterative diffusion: h(t+1) = (1-alpha) h(t) + alpha * phi(A h(t) + b).
 
-    Runs for T steps. Final state (or time average) is used by the readout.
+    Modes:
+        "fixed"    - run a fixed number of T steps (default)
+        "attractor"- run until the state settles (||h(t+1)-h(t)|| < tol)
+                     or max_steps is reached
+
+    Final state (or time average across steps) is used by the readout.
     """
 
     def __init__(
@@ -85,14 +90,29 @@ class DiffusionDynamics(nn.Module):
         else:
             self.phi = MixedActivation(graph.n_nodes)
 
-    def forward(self, h0: torch.Tensor) -> tuple[torch.Tensor, list[torch.Tensor]]:
+    def forward(
+        self,
+        h0: torch.Tensor,
+        mode: str = "fixed",
+        tol: float = 1e-4,
+        max_steps: int | None = None,
+    ) -> tuple[torch.Tensor, list[torch.Tensor]]:
         h = h0
         states = []
         A = self.graph.masked_weights()
         b = self.graph.b
-        for _ in range(self.steps):
-            h = (1.0 - self.alpha) * h + self.alpha * self.phi(h @ A.T + b)
-            states.append(h)
+        if mode == "attractor":
+            n_steps = max_steps if max_steps is not None else self.steps
+            for _ in range(n_steps):
+                h_new = (1.0 - self.alpha) * h + self.alpha * self.phi(h @ A.T + b)
+                states.append(h_new)
+                if (h_new - h).abs().max().item() < tol:
+                    break
+                h = h_new
+        else:
+            for _ in range(self.steps):
+                h = (1.0 - self.alpha) * h + self.alpha * self.phi(h @ A.T + b)
+                states.append(h)
         if self.time_average:
             out = torch.stack(states).mean(0)
         else:

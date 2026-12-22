@@ -31,6 +31,12 @@ class CircularBacktest:
         steps: int = 8,
         position_scale: float = 1.0,
         lr: float = 1e-3,
+        hebbian_eta: float = 1e-3,
+        commission: float = 0.001,
+        slippage: float = 0.0005,
+        hard_dale: bool = False,
+        bptt: bool = False,
+        mode: str = "fixed",
         device: str = "cpu",
     ):
         self.device = device
@@ -41,21 +47,36 @@ class CircularBacktest:
         self.feature_builder = FeatureBuilder()
         self.n_features = n_features
 
-        self.hebbian = ThreeFactorHebbian(self.net.graph, eta=1e-3)
+        self.hebbian = ThreeFactorHebbian(self.net.graph, eta=hebbian_eta)
         self.reward = RiskAdjustedReward(window=20)
-        self.opt = torch.optim.Adam(
-            list(self.net.readout.parameters())
-            + list(self.net.input_proj.parameters())
-            + list(self.net.predictive_coding.parameters()),
-            lr=lr,
-        )
+        if bptt:
+            # Hybrid: Adam updates graph weights (W, b) via backprop through
+            # the diffusion dynamics, alongside Hebbian plasticity.
+            opt_params = list(self.net.parameters())
+        else:
+            # Supervised only: Adam touches readout/input_proj/pc head;
+            # graph weights evolve solely via Hebbian.
+            opt_params = (
+                list(self.net.readout.parameters())
+                + list(self.net.input_proj.parameters())
+                + list(self.net.predictive_coding.parameters())
+            )
+        self.opt = torch.optim.Adam(opt_params, lr=lr)
+        self.bptt = bptt
         self.position_scale = position_scale
+        self.commission = commission
+        self.slippage = slippage
+        self.cost_rate = commission + slippage
+        self.hard_dale = hard_dale
+        self.mode = mode
+        self._prev_position: float = 0.0
 
         # history
         self.returns: list[float] = []
         self.pnls: list[float] = []
         self.dopamines: list[float] = []
         self.losses: list[float] = []
+        self.costs: list[float] = []
 
     def _features_to_tensor(self, x: list[float]) -> torch.Tensor:
         # pad/truncate to n_features
@@ -69,14 +90,21 @@ class CircularBacktest:
         x = self._features_to_tensor(x_np).unsqueeze(0)
 
         self.net.train()
-        out = self.net(x)
+        out = self.net(x, mode=self.mode)
         pred_return = out["return"]      # [1]
         direction = out["direction"]     # [1]
 
         # ---- trade: position sized by predicted return (tanh -> [-1,1]) ----
         with torch.no_grad():
             pos = float(torch.tanh(pred_return * 5.0).item() * self.position_scale)
-            pnl = pos * next_return
+
+        # ---- transaction costs: turnover * (commission + slippage) ----
+        turnover = abs(pos - self._prev_position)
+        cost = turnover * self.cost_rate
+
+        # ---- settle PnL on next bar return, net of costs ----
+        pnl = pos * next_return - cost
+        self._prev_position = pos
 
         # ---- dopamine from PnL ----
         dopamine = self.reward.observe(pnl)
@@ -101,16 +129,23 @@ class CircularBacktest:
         hb_stats = self.hebbian.step(dopamine)
         self.net.refresh_mask()
 
+        # ---- hard Dale's law constraint (optional) ----
+        if self.hard_dale:
+            self.net.enforce_dale()
+
         # ---- record ----
         self.returns.append(next_return)
         self.pnls.append(pnl)
         self.dopamines.append(dopamine)
         self.losses.append(float(loss.item()))
+        self.costs.append(cost)
 
         return {
             "pred_return": float(pred_return.item()),
             "direction": float(direction.item()),
             "position": pos,
+            "turnover": turnover,
+            "cost": cost,
             "pnl": pnl,
             "dopamine": dopamine,
             "loss": float(loss.item()),
@@ -140,26 +175,40 @@ class CircularBacktest:
         return rows
 
     @classmethod
-    def run_csv(cls, csv_path, **run_kwargs):
+    def run_csv(cls, csv_path, run_kwargs=None, **bt_kwargs):
         """Load OHLCV from CSV and run the full backtest.
 
-        Extra keyword args are passed to CircularBacktest constructor.
+        Parameters
+        ----------
+        csv_path : str
+            Path to OHLCV CSV (columns: date, open, high, low, close[, volume]).
+        run_kwargs : dict, optional
+            Keyword args passed to ``bt.run()`` (e.g. warmup, skip_nan).
+        **bt_kwargs
+            Keyword args passed to the ``CircularBacktest`` constructor.
+
+        Returns
+        -------
+        bt : CircularBacktest
+        rows : list[dict]
         """
         from .data import load_csv_ohlcv
         ohlcv = load_csv_ohlcv(csv_path)
-        bt = cls(**run_kwargs)
-        rows = bt.run(ohlcv)
+        bt = cls(**bt_kwargs)
+        rows = bt.run(ohlcv, **(run_kwargs or {}))
         return bt, rows
 
     def summary(self) -> dict[str, float]:
         import numpy as np
 
         pnls = np.array(self.pnls)
+        costs = np.array(self.costs)
         return {
             "total_pnl": float(pnls.sum()),
             "mean_pnl": float(pnls.mean()),
             "sharpe": float(pnls.mean() / (pnls.std() + 1e-8)),
             "win_rate": float((pnls > 0).mean()),
+            "total_costs": float(costs.sum()),
             "final_dopamine": float(self.dopamines[-1]) if self.dopamines else 0.0,
             "final_edges": int((self.net.graph.mask > 0).sum().item()),
             "avg_loss": float(np.mean(self.losses)) if self.losses else 0.0,

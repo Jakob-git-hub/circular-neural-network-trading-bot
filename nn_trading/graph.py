@@ -191,6 +191,24 @@ class CircularGraph:
         )  # exc wants w>=0, inh wants w<=0
         return viol.mean()
 
+    def enforce_dale(self) -> None:
+        """Hard Dale's law constraint: clamp outgoing weights per neuron tag.
+
+        Excitatory neurons (tag +1): outgoing weights W[i, :] >= 0.
+        Inhibitory neurons (tag -1): outgoing weights W[i, :] <= 0.
+        Applied in-place to W and mask so pruned edges stay at exactly 0.
+        """
+        with torch.no_grad():
+            exc = self.tags > 0  # [n] bool
+            # clamp each row according to its neuron's Dale tag
+            for i in range(self.n_nodes):
+                if exc[i]:
+                    self.W.data[i].clamp_(min=0.0)
+                else:
+                    self.W.data[i].clamp_(max=0.0)
+            # keep W and mask consistent: zero-weight edges are pruned
+            self.refresh_mask()
+
 
 def make_block_graph(n_nodes: int, n_lobes: int = 4, **kwargs) -> CircularGraph:
     return CircularGraph(n_nodes=n_nodes, n_lobes=n_lobes, **kwargs)
