@@ -43,6 +43,9 @@ Bar-by-bar:
 5. Dopamine = Sharpe-like risk-adjusted reward over rolling PnL window.
 6. Supervised loss on return + direction (backprop) + Hebbian update gated by dopamine.
 7. Periodic prune (weak edges die) / sprout (new random edges born).
+   **Not yet wired**: the backtest only calls `refresh_mask()`; `prune()`/`sprout()`
+   are never invoked in `step()` (edge counts stay flat). See Tier 5 of
+   `docs/PROFITABILITY_REVIEW.md`.
 
 ## Files
 - `nn_trading/graph.py` — adjacency matrix, masks, lobe assignment, Dale tags, structural plasticity (prune/sprout), `unconnected_neurons()` / `display_unconnected()`
@@ -79,8 +82,35 @@ print(bt.summary())
 - Weight semantics: `-1` is a valid strong inhibitory weight; exactly `0` means "no connection". Existence is decided by nonzero mask (`W != 0`), not a threshold.
 - Readout: final-state vs time-averaged activation vs attractor settling.
 - BPTT hybrid: how much gradient flow vs pure Hebbian?
+- Loss rebalancing: `ret_loss ~1e-4` vs `dir_loss ~0.69` vs `pc_loss ~0.91` —
+  the trading objective currently contributes almost no gradient (see
+  `docs/PROFITABILITY_REVIEW.md`, Tier 3).
 
 ## Verified behavior (prototype, CPU)
 - 128-node, 4-lobe network runs T=8 diffusion steps per forward pass.
-- End-to-end backtest on synthetic OHLCV (1500 bars): total PnL +0.0077 vs buy-and-hold −0.152, win rate ~51%, dopamine signal active, edges pruned 5,842 → 5,428 (monotonic structural plasticity).
-- 4 smoke tests pass.
+- 11 tests pass (`tests/`), including a regression test for the readout bug below.
+- Profitability review, ablations, and the prioritized improvement roadmap live in
+  `docs/PROFITABILITY_REVIEW.md`; reproduce with `scripts/ablation_profitability.py`.
+
+## Bug fixed (2026-12 review)
+- **Disconnected readout**: `output_lobe=-1` matched no lobe (lobe IDs are
+  `0..n_lobes-1`), so `ReadoutHead` built a `Linear(0, 1)` — predictions were a
+  learned constant, gradients never reached `input_proj`, and the model could not
+  trade on features. `ReadoutHead` now treats negative indices Python-style
+  (`-1` = last lobe) and raises on an empty selection. The notebook's
+  `pred_return ≡ 0` / `ret_loss = 1e-4` was this bug.
+- `run(warmup=...)` is now honored (first N bars learn but stay flat); it was
+  previously accepted and ignored.
+- `summary()` now also reports `ic`, `gross_pnl`, `total_costs`,
+  `mean_abs_position` — net PnL alone hides whether a loss is an alpha problem
+  or a cost problem.
+- New opt-in backtest options (default off, previous behavior preserved):
+  `trade_band` (skip moves that don't clear costs), `pos_smooth` (EMA on the
+  desired position), `pnl_loss_weight` (differentiable net-PnL loss term).
+
+## Note on the old "+0.0077 vs buy-and-hold" result
+The default synthetic generator (`predictability=0.05`) has a theoretical best
+lag-1 R² of ~9e-9 — statistically indistinguishable from white noise over
+500–1500 bars (measured lag-1 autocorrelation over 100 seeds: −0.001 ± 0.040).
+Positive PnL on it is luck, not signal; use `predictability≈5.0` (R² ≈ 1.7 %)
+and ≥2000 bars when testing whether the pipeline can learn at all.
