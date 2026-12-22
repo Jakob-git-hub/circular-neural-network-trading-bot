@@ -1,0 +1,6 @@
+numpy
+torch
+pandas
+# Optional real-data sources:
+# pip install yfinance   # Yahoo Finance (stocks/ETFs)
+# pip install ccxt       # crypto exchanges
