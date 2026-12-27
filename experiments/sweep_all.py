@@ -63,18 +63,21 @@ def build_features(ohlcv, ftype):
     close = ohlcv["close"]
     n = len(close)
     X_list, y_list, closes = [], [], []
-    for i in range(n):
+    for i in range(n - 1):
         row = {
             "open": float(ohlcv["open"][i]), "high": float(ohlcv["high"][i]),
             "low": float(ohlcv["low"][i]), "close": float(ohlcv["close"][i]),
             "volume": float(ohlcv["volume"][i]),
         }
         x = fb.update(row)
-        if i > 0:
-            X_list.append(x); y_list.append(np.log(close[i] / close[i-1])); closes.append(close[i])
-    X = np.array(X_list[1:]).astype(np.float32)
-    y = np.array(y_list[1:]).astype(np.float32)
-    closes = np.array(closes[1:]).astype(np.float64)
+        # features at bar i predict return from bar i to bar i+1
+        # (no look-ahead: features only use data up to bar i)
+        X_list.append(x)
+        y_list.append(np.log(close[i + 1] / close[i]))
+        closes.append(close[i + 1])
+    X = np.array(X_list).astype(np.float32)
+    y = np.array(y_list).astype(np.float32)
+    closes = np.array(closes).astype(np.float64)
     return X, y, closes, fb.n_features
 
 # ------------------------------------------------------------------ models
