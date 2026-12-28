@@ -135,6 +135,8 @@ def main() -> None:
     ap.add_argument("csv")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--out")
+    ap.add_argument("--signals", help="save offline signals here (.npz)")
+    ap.add_argument("--skip-online", action="store_true")
     args = ap.parse_args()
     ohlcv, X, ret = prepare(args.csv)
     first = int(len(ret) * BLOCKS[0])
@@ -143,17 +145,23 @@ def main() -> None:
     results = {"test_bars": len(test),
                "buy and hold": metrics(np.zeros(len(test)), np.ones(len(test)), test)}
     signal, _ = walk_forward("ridge", X, ret, 0)
+    saved = {"ret": test, "ridge/0": signal}
     results["ridge"] = metrics(signal, np.tanh(signal), test)
     for model in EPOCHS:
         runs = []
         for seed in args.seeds:
             signal, _ = walk_forward(model, X, ret, seed)
             runs.append(metrics(signal, np.tanh(signal), test))
+            saved[f"{model}/{seed}"] = signal
         results[model] = {k: float(np.mean([r[k] for r in runs])) for k in runs[0]}
         print(model, results[model], flush=True)
-    for name, kwargs in [("online default", {}),
-                         ("online new", {"features": "expanded",
-                                         "spectral_radius": 0.9})]:
+    if args.signals:
+        Path(args.signals).parent.mkdir(parents=True, exist_ok=True)
+        np.savez(args.signals, **saved)
+    variants = [] if args.skip_online else [
+        ("online default", {}),
+        ("online new", {"features": "expanded", "spectral_radius": 0.9})]
+    for name, kwargs in variants:
         runs = [online(ohlcv, ret, first, s, **kwargs) for s in args.seeds]
         results[name] = {k: float(np.mean([r[k] for r in runs])) for k in runs[0]}
         print(name, results[name], flush=True)
