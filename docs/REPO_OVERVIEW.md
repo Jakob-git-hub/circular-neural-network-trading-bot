@@ -240,6 +240,33 @@ five daily markets.
 - Not tested: tuning on real data, lower cost levels, turnover control for the
   offline models, or a portfolio across markets.
 
+### Second run: Yahoo Finance, ten years to December 2026
+
+Same protocol on SPY, QQQ, IWM, GLD, TLT, BTC-USD and ETH-USD (daily).
+
+| Model | IC | Sharpe before costs | Sharpe after costs |
+|---|---|---|---|
+| Buy and hold | - | 0.38 | **0.38** |
+| Ridge regression | 0.043 | 0.30 | -0.80 |
+| MLP | 0.059 | 0.44 | -0.58 |
+| GRU | 0.065 | 0.74 | -0.27 |
+| Circular network | 0.068 | 0.53 | -0.40 |
+| Circular network, carried state | 0.062 | 0.61 | -0.50 |
+| Circular network, gated state | 0.059 | 0.62 | -0.51 |
+| Online backtest, default | -0.003 | 0.04 | -1.06 |
+| Online backtest, expanded + radius 0.9 | 0.014 | 0.29 | -0.53 |
+
+The conclusion matches the first run: nothing beats buy and hold after costs, and
+the circular network is level with the standard networks. The improved online
+settings lose less than the default here, unlike in the first run.
+
+**Warning: do not use Yahoo's daily `EURUSD=X`.** Its close is practically the
+same as its open (median gap 0.6% of the day's range), while high and low cover
+later prices. Features built from high and low therefore leak the next close:
+every model, ridge included, scored an IC of 0.69-0.79. It is excluded above.
+`experiments/sweep_all.py` and `optimize_best.py` still include it, so their
+EUR/USD results are not valid.
+
 ## Suggested reading order
 
 `backtest.py` → `cnn.py` → `dynamics.py` / `graph.py` → `PROFITABILITY_REVIEW.md`
