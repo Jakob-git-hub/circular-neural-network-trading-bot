@@ -37,6 +37,7 @@ VARIANTS = {
     "features+radius": ("expanded", {"spectral_radius": 0.9}),
 }
 BUILDERS = {"basic": BasicFeatures, "expanded": ExpandedFeatures}
+LAG = 3
 BURN_IN = 60  # rolling features are not meaningful before this
 
 
@@ -54,7 +55,15 @@ def nonlinear_ohlcv(task: str, seed: int, n_bars: int, strength: float = 0.25):
     ret = np.zeros(n_bars)
     for t in range(1, n_bars):
         z = ret[t - 1] / vol
-        f = (z * z - 1.0) / np.sqrt(2.0) if task == "square" else z * v[t - 1]
+        if task == "square":
+            f = (z * z - 1.0) / np.sqrt(2.0)
+        elif task == "interaction":
+            f = z * v[t - 1]
+        else:
+            # memory tasks: volume from LAG bars before the current one, which
+            # no feature contains
+            past = v[t - 1 - LAG] if t - 1 >= LAG else 0.0
+            f = past if task == "recall" else z * past
         # clipped so that the recursion cannot run away
         f = float(np.clip(f, -3.0, 3.0))
         ret[t] = vol * (strength * f + np.sqrt(1.0 - strength**2) * noise[t])
@@ -73,7 +82,9 @@ def make_data(kind: str, seed: int, n_bars: int, predictability: float, task: st
     if task == "linear":
         ohlcv = synthetic_ohlcv(n_bars=n_bars, seed=seed, predictability=predictability)
     else:
-        ohlcv = nonlinear_ohlcv(task, seed, n_bars)
+        # the memory tasks use a stronger signal: at 0.25 even a GRU barely learns
+        strength = 0.5 if task.startswith("recall") else 0.25
+        ohlcv = nonlinear_ohlcv(task, seed, n_bars, strength)
     close = ohlcv["close"]
     fb = BUILDERS[kind]()
     X = np.stack([

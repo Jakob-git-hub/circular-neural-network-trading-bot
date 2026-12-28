@@ -68,6 +68,25 @@ class CircularNeuralNetwork(nn.Module):
         out["mode"] = mode
         return out
 
+    def forward_sequence(
+        self, x: torch.Tensor, state: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Run consecutive bars, carrying the network state from bar to bar.
+
+        ``x`` is [batch, bars, n_features]. Each bar starts from
+        ``tanh(input_proj(x_t) + previous final state)``, so with no previous
+        state one bar is the same as ``forward``. Returns the predicted returns
+        [batch, bars] and the last state, to continue from later.
+        """
+        if state is None:
+            state = x.new_zeros(x.shape[0], self.graph.n_nodes)
+        preds = []
+        for t in range(x.shape[1]):
+            h0 = torch.tanh(self.input_proj(x[:, t]) + state)
+            state, states = self.dynamics(h0)
+            preds.append(self.readout(states)["return"])
+        return torch.stack(preds, dim=1), state
+
     def prune(self, **kwargs) -> int:
         return self.graph.prune(**kwargs)
 

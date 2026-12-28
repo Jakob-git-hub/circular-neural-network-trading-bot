@@ -29,9 +29,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `nn_trading/ppo.py` | `PPOAgent`: policy and value heads on the network |
 | `scripts/ablation_profitability.py` | Ablations and baselines on synthetic data |
 | `scripts/evaluate_architecture.py` | Out-of-sample comparison of architecture variants |
+| `scripts/evaluate_memory.py` | Memory-across-bars comparison against a GRU |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 28 smoke and regression tests |
+| `tests/` | 30 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -78,7 +79,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 28 tests pass (run 2026-12-28). The other docs still say 11.
+- All 30 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -172,6 +173,27 @@ In the online backtest (`features="expanded", spectral_radius=0.9`, 2000 bars,
 5 seeds) IC rose from 0.005 to 0.029 and mean net PnL from -0.44 to +0.05, mostly
 through lower costs. That is far weaker than offline training, and no real market
 data was tested. Both options are off by default.
+
+### Memory across bars
+
+`forward_sequence()` carries the network state from one bar to the next.
+`scripts/evaluate_memory.py` uses a signal on the volume three bars ago, which no
+feature contains. Its signal is twice as strong as in the tests above (best IC
+about 0.5). Seeds 10-17:
+
+| Model | `recall` | `recall_interaction` |
+|---|---|---|
+| Circular network, no memory | 0.021 | -0.008 |
+| Circular network, carried state (23k parameters) | 0.433 | -0.018 |
+| GRU, hidden 128 (58k parameters) | 0.410 | 0.196 |
+
+- Carried state works for plain recall: slightly ahead of the GRU (6 of 8 seeds).
+- It fails when the remembered value has to be multiplied by the current return.
+  With 45 epochs instead of 15 it reached 0.10 on seeds 0 and 1, so it can
+  partly learn this but much more slowly than the GRU.
+- Settings were tuned on `recall`, seeds 0 and 1: circular 8 steps, 15 epochs,
+  lr 1e-3; GRU 10 epochs, lr 3e-3.
+- Carried state is not wired into `CircularBacktest`.
 
 ## Suggested reading order
 
