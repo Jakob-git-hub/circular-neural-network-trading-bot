@@ -31,9 +31,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/evaluate_architecture.py` | Out-of-sample comparison of architecture variants |
 | `scripts/evaluate_memory.py` | Memory-across-bars comparison against a GRU |
 | `scripts/fetch_real_data.py`, `evaluate_real.py` | Walk-forward test on real prices |
+| `scripts/reduce_turnover.py` | Slower trading rules on saved signals |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 32 smoke and regression tests |
+| `tests/` | 35 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -80,7 +81,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 32 tests pass (run 2026-12-28). The other docs still say 11.
+- All 35 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -266,6 +267,30 @@ later prices. Features built from high and low therefore leak the next close:
 every model, ridge included, scored an IC of 0.69-0.79. It is excluded above.
 `experiments/sweep_all.py` and `optimize_best.py` still include it, so their
 EUR/USD results are not valid.
+
+### Trading less often
+
+`scripts/reduce_turnover.py` tries 60 rules (position smoothing, a no-trade band,
+trading every k-th bar) on the saved offline signals. Each model's rule is chosen
+on the first half of the test period and scored on the second. Net Sharpe on that
+second half:
+
+| | Yahoo, 7 markets | | | First set, 5 markets | | |
+|---|---|---|---|---|---|---|
+| Model | 15 bp, every bar | 15 bp, slowed | 2 bp, slowed | 15 bp, every bar | 15 bp, slowed | 2 bp, slowed |
+| Ridge | -1.00 | 0.08 | 0.00 | -0.81 | -0.27 | 0.18 |
+| MLP | -0.81 | 0.04 | 0.13 | -0.53 | 0.15 | 0.46 |
+| GRU | -0.47 | 0.10 | 0.50 | -0.40 | -0.28 | 0.55 |
+| Circular | -0.63 | -0.14 | 0.12 | -0.46 | 0.22 | 0.57 |
+| Circular, carried state | -0.82 | -0.06 | 0.25 | -0.77 | -0.19 | 0.23 |
+| Circular, gated state | -0.66 | -0.02 | 0.36 | -0.70 | -0.37 | 0.36 |
+| Buy and hold | 0.55 | 0.55 | 0.55 | 0.93 | 0.93 | 0.93 |
+
+- At 15 bp, slowing mostly removes the losses by nearly stopping trading
+  (positions move 0.000-0.03 per bar). What is left is around zero.
+- At 2 bp the signals are mostly positive but none beats buy and hold.
+- Positions average close to zero, so these results are not hidden buy and hold.
+- No model is consistently best.
 
 ## Suggested reading order
 
