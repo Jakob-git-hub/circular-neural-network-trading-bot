@@ -31,6 +31,7 @@ class CircularNeuralNetwork(nn.Module):
         activation: str = "mixed",
         time_average: bool = False,
         device: str = "cpu",
+        spectral_radius: float | None = None,
     ):
         super().__init__()
         self.device = device
@@ -47,6 +48,9 @@ class CircularNeuralNetwork(nn.Module):
         self.readout = ReadoutHead(self.graph, output_lobe=output_lobe, time_average=time_average)
         self.predictive_coding = PredictiveCoding(self.graph)
         self.pc_weight = 0.1
+        # Optional stable initialisation, see scripts/evaluate_architecture.py
+        if spectral_radius is not None:
+            self.graph.scale_to_spectral_radius(spectral_radius)
 
         # Input projection: features -> initial node activation
         self.input_proj = nn.Linear(n_features, n_nodes)

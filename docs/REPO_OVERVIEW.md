@@ -28,9 +28,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `nn_trading/backtest.py` | `CircularBacktest`: online bar-by-bar loop with costs |
 | `nn_trading/ppo.py` | `PPOAgent`: policy and value heads on the network |
 | `scripts/ablation_profitability.py` | Ablations and baselines on synthetic data |
+| `scripts/evaluate_architecture.py` | Out-of-sample comparison of architecture variants |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 26 smoke and regression tests |
+| `tests/` | 28 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -77,7 +78,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 26 tests pass (run 2026-12-28). The other docs still say 11.
+- All 28 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -124,6 +125,35 @@ Covered by `tests/test_sweep.py`.
 
 Sweep results produced before these fixes are not comparable. `sweep_all.py`
 appends to `/tmp/sweep_all_results.csv`, so delete that file before re-running.
+
+## Architecture experiments (2026-12-28)
+
+`scripts/evaluate_architecture.py` trains on the first two thirds of a synthetic
+series with a known lag-1 signal and scores the information coefficient (IC) on
+the rest. Seeds 10-17 were not used to choose anything.
+
+| Variant (128 nodes) | IC, mean of 8 seeds |
+|---|---|
+| Baseline | 0.015 |
+| `spectral_radius=0.9` | 0.041 |
+| Expanded features | 0.036 |
+| Both | **0.090** |
+| Ridge regression, expanded features | 0.109 |
+
+- The 10 basic features lack the last bar's return, which carries the synthetic
+  signal.
+- The default initial weights have a spectral radius above 1.5, so the
+  recurrence amplifies differences at every step. Values 0.3-0.9 scored alike.
+- With no signal (`--predictability 0`, 5 seeds) both stayed near zero.
+- Also tried and dropped after 3 seeds: holding the input on at every step, and a
+  direct input-to-output path. Neither beat features plus rescaling.
+- The network still does not beat ridge. This data's signal is linear, so it
+  cannot show whether the graph adds value on nonlinear structure.
+
+In the online backtest (`features="expanded", spectral_radius=0.9`, 2000 bars,
+5 seeds) IC rose from 0.005 to 0.029 and mean net PnL from -0.44 to +0.05, mostly
+through lower costs. That is far weaker than offline training, and no real market
+data was tested. Both options are off by default.
 
 ## Suggested reading order
 
