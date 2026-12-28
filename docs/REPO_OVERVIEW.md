@@ -147,8 +147,26 @@ the rest. Seeds 10-17 were not used to choose anything.
 - With no signal (`--predictability 0`, 5 seeds) both stayed near zero.
 - Also tried and dropped after 3 seeds: holding the input on at every step, and a
   direct input-to-output path. Neither beat features plus rescaling.
-- The network still does not beat ridge. This data's signal is linear, so it
-  cannot show whether the graph adds value on nonlinear structure.
+- On this linear signal the network does not beat ridge.
+
+### Nonlinear signals
+
+Same protocol, seeds 10-17, with `--task square` (next return depends on the
+squared last return) and `--task interaction` (on last return times volume).
+All networks use the expanded features and 15 epochs.
+
+| Model | square | interaction |
+|---|---|---|
+| Ridge regression | 0.078 | 0.015 |
+| MLP (64-32) | 0.143 | 0.166 |
+| Circular network, default weights | 0.094 | 0.119 |
+| Circular network, `spectral_radius=0.9` | 0.150 | 0.169 |
+
+The rescaled network clearly beats ridge and **ties the MLP**: the differences
+of 0.007 and 0.003 are smaller than the seed-to-seed variation. It uses several
+times as many parameters, so these tests show no advantage for the graph. Neither
+model was tuned beyond choosing 15 or 45 epochs on two other seeds. These tasks
+need no memory across bars.
 
 In the online backtest (`features="expanded", spectral_radius=0.9`, 2000 bars,
 5 seeds) IC rose from 0.005 to 0.029 and mean net PnL from -0.44 to +0.05, mostly
