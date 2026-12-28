@@ -32,7 +32,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/evaluate_memory.py` | Memory-across-bars comparison against a GRU |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 30 smoke and regression tests |
+| `tests/` | 32 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -79,7 +79,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 30 tests pass (run 2026-12-28). The other docs still say 11.
+- All 32 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -179,21 +179,29 @@ data was tested. Both options are off by default.
 `forward_sequence()` carries the network state from one bar to the next.
 `scripts/evaluate_memory.py` uses a signal on the volume three bars ago, which no
 feature contains. Its signal is twice as strong as in the tests above (best IC
-about 0.5). Seeds 10-17:
+about 0.5).
 
-| Model | `recall` | `recall_interaction` |
-|---|---|---|
-| Circular network, no memory | 0.021 | -0.008 |
-| Circular network, carried state (23k parameters) | 0.433 | -0.018 |
-| GRU, hidden 128 (58k parameters) | 0.410 | 0.196 |
+`gate="multiply"` scales the remembered state by `1 + W x`, a learned function
+of the current bar, initialised at zero. It was added after the ungated network
+failed `recall_interaction` on seeds 10-17, so it is scored on new seeds 20-27:
 
-- Carried state works for plain recall: slightly ahead of the GRU (6 of 8 seeds).
-- It fails when the remembered value has to be multiplied by the current return.
-  With 45 epochs instead of 15 it reached 0.10 on seeds 0 and 1, so it can
-  partly learn this but much more slowly than the GRU.
-- Settings were tuned on `recall`, seeds 0 and 1: circular 8 steps, 15 epochs,
-  lr 1e-3; GRU 10 epochs, lr 3e-3.
-- Carried state is not wired into `CircularBacktest`.
+| Model | Parameters | `recall` | `recall_interaction` |
+|---|---|---|---|
+| Circular network, no memory | 23k | 0.014 | 0.001 |
+| Circular network, carried state | 23k | 0.431 | 0.065 |
+| Circular network, gated state | 26k | 0.427 | 0.226 |
+| GRU, hidden 128 | 58k | 0.393 | 0.273 |
+
+- The gate raises `recall_interaction` on all 8 seeds and costs nothing on
+  `recall`.
+- The GRU is still ahead on `recall_interaction` (7 of 8 seeds); the gated
+  network is ahead on `recall` (7 of 8).
+- `gate="keep"` (input decides how much old state survives) did worse on the
+  tuning seeds and was not evaluated further.
+- Settings were chosen per model and task on seeds 0 and 1; see `SETTINGS` in the
+  script. The gated network needs 30 epochs for `recall_interaction`, the GRU 10.
+- Carried state and gates are off by default and not wired into
+  `CircularBacktest`.
 
 ## Suggested reading order
 
