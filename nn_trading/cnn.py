@@ -32,6 +32,7 @@ class CircularNeuralNetwork(nn.Module):
         time_average: bool = False,
         device: str = "cpu",
         spectral_radius: float | None = None,
+        gate: str | None = None,
     ):
         super().__init__()
         self.device = device
@@ -54,6 +55,19 @@ class CircularNeuralNetwork(nn.Module):
 
         # Input projection: features -> initial node activation
         self.input_proj = nn.Linear(n_features, n_nodes)
+
+        # Optional gate on the carried state (forward_sequence only):
+        #   "multiply": the current input scales the remembered state
+        #   "keep":     the input decides how much of the old state survives
+        # Created last and zero-initialised, so other weights are unaffected.
+        if gate not in (None, "multiply", "keep"):
+            raise ValueError(f"unknown gate {gate!r}")
+        self.gate_mode = gate
+        self.gate = None
+        if gate is not None:
+            self.gate = nn.Linear(n_features, n_nodes)
+            nn.init.zeros_(self.gate.weight)
+            nn.init.zeros_(self.gate.bias)
 
     def forward(
         self, x: torch.Tensor, mode: str = "fixed"
@@ -82,8 +96,16 @@ class CircularNeuralNetwork(nn.Module):
             state = x.new_zeros(x.shape[0], self.graph.n_nodes)
         preds = []
         for t in range(x.shape[1]):
-            h0 = torch.tanh(self.input_proj(x[:, t]) + state)
-            state, states = self.dynamics(h0)
+            carried = state
+            if self.gate_mode == "multiply":
+                carried = state * (1.0 + self.gate(x[:, t]))
+            h0 = torch.tanh(self.input_proj(x[:, t]) + carried)
+            new, states = self.dynamics(h0)
+            if self.gate_mode == "keep":
+                keep = torch.sigmoid(self.gate(x[:, t]))
+                new = keep * state + (1.0 - keep) * new
+                states = [new]
+            state = new
             preds.append(self.readout(states)["return"])
         return torch.stack(preds, dim=1), state
 

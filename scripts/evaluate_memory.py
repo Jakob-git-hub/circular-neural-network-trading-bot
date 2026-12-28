@@ -37,11 +37,13 @@ class Gru(torch.nn.Module):
         return self.head(out)[..., 0], state
 
 
-# best settings found on seeds 0 and 1 of the ``recall`` task
+# (epochs, learning rate) per task, each the best found for that model on seeds
+# 0 and 1. The circular network uses 8 steps per bar throughout.
 SETTINGS = {
-    "circular, no memory": {"epochs": 15, "lr": 1e-3},
-    "circular, carried state": {"epochs": 15, "lr": 1e-3},
-    "gru": {"epochs": 10, "lr": 3e-3},
+    "circular, no memory": {"recall": (15, 1e-3), "recall_interaction": (15, 1e-3)},
+    "circular, carried state": {"recall": (15, 1e-3), "recall_interaction": (45, 3e-3)},
+    "circular, gated state": {"recall": (15, 1e-3), "recall_interaction": (30, 3e-3)},
+    "gru": {"recall": (10, 3e-3), "recall_interaction": (10, 1e-2)},
 }
 
 
@@ -51,6 +53,7 @@ def build(name: str, n_features: int, steps: int):
     return CircularNeuralNetwork(
         n_nodes=128, n_lobes=4, n_features=n_features, steps=steps,
         spectral_radius=0.9,
+        gate="multiply" if name == "circular, gated state" else None,
     )
 
 
@@ -98,7 +101,8 @@ def main() -> None:
     for seed in args.seeds:
         X, y, split = make_data("expanded", seed, args.n_bars, 0.0, args.task)
         for name in MODELS:
-            scores[name].append(run(name, X, y, split, seed, **SETTINGS[name]))
+            epochs, lr = SETTINGS[name][args.task]
+            scores[name].append(run(name, X, y, split, seed, epochs=epochs, lr=lr))
         print(f"seed {seed} " + " ".join(f"{scores[m][-1]:+.3f}" for m in MODELS),
               flush=True)
 
