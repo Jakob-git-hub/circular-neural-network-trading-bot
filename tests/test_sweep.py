@@ -15,13 +15,12 @@ def test_a2c_trains_the_network():
     torch.manual_seed(0)
     rng = np.random.default_rng(0)
     agent = CircularNetA2C(10, **SMALL)
-    gates = agent.net.dynamics.phi.logits.detach().clone()
+    w = agent.net.graph.W.detach().clone()
     proj = agent.net.input_proj.weight.detach().clone()
     X = rng.standard_normal((64, 10)).astype(np.float32)
     y = (0.01 * rng.standard_normal(64)).astype(np.float32)
     agent.train_episode(X, y, position_scale=0.3, cost_rate=0.001)
-    # graph W/b are not checked: they are not registered parameters (see docs)
-    assert not torch.equal(gates, agent.net.dynamics.phi.logits)
+    assert not torch.equal(w, agent.net.graph.W)
     assert not torch.equal(proj, agent.net.input_proj.weight)
 
 

@@ -171,6 +171,7 @@ class CircularBacktest:
         self.opt.zero_grad()
         loss.backward()
         self.opt.step()
+        self.net.constrain_weights()
 
         # ---- Hebbian update (local, gated by dopamine) ----
         with torch.no_grad():

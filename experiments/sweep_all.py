@@ -128,6 +128,7 @@ class CircularNetSup:
             out = self.net(Xt, mode=self.mode)
             loss = self.loss_fn(out["return"].squeeze(), yt)
             loss.backward(); self.opt.step()
+            self.net.constrain_weights()
 
     def predict(self, X):
         self.net.eval()
@@ -249,6 +250,7 @@ class CircularNetA2C:
         vf_loss = torch.nn.functional.mse_loss(values, rets_t)
         loss = pol_loss + 0.5 * vf_loss
         self.opt.zero_grad(); loss.backward(); self.opt.step()
+        self.net.constrain_weights()
 
     def predict_position(self, x, position_scale, cost_rate):
         action, _, _ = self.select(x)

@@ -225,6 +225,7 @@ class PPOAgent:
                 self.opt.zero_grad()
                 loss.backward()
                 self.opt.step()
+                self.net.constrain_weights()
 
                 stats["policy_loss"] += float(policy_loss.item())
                 stats["value_loss"] += float(value_loss.item())

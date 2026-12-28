@@ -35,6 +35,11 @@ class CircularNeuralNetwork(nn.Module):
         super().__init__()
         self.device = device
         self.graph = CircularGraph(n_nodes, n_lobes=n_lobes, device=device)
+        # CircularGraph is not an nn.Module, so register its weights here to put
+        # them in parameters() / state_dict(). Registering only at the top level
+        # keeps them out of the submodules' parameter lists (used when bptt=False).
+        self.register_parameter("graph_W", self.graph.W)
+        self.register_parameter("graph_b", self.graph.b)
         self.dynamics = DiffusionDynamics(
             self.graph, activation=activation, alpha=alpha, steps=steps,
             time_average=time_average,
@@ -70,6 +75,10 @@ class CircularNeuralNetwork(nn.Module):
 
     def dale_penalty(self) -> torch.Tensor:
         return self.graph.dale_penalty()
+
+    def constrain_weights(self) -> None:
+        """Call after an optimizer step that may have moved the graph weights."""
+        self.graph.constrain()
 
     def enforce_dale(self) -> None:
         self.graph.enforce_dale()

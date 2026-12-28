@@ -30,7 +30,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/ablation_profitability.py` | Ablations and baselines on synthetic data |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 23 smoke and regression tests |
+| `tests/` | 26 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -52,7 +52,7 @@ been fixed. Do not read them as results of the current code.
 3. Position = `tanh(5 * predicted_return)`, with optional smoothing and trade band.
 4. PnL = position x next return - turnover x (commission + slippage).
 5. Adam step on readout, input projection and predictive coding
-   (`bptt=True` is meant to add the graph weights; see open issue 1).
+   (graph weights too if `bptt=True`).
 6. Hebbian update of the graph weights, gated by dopamine.
 
 The direction head is trained but never used to size trades.
@@ -77,7 +77,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 23 tests pass (run 2026-12-28). The other docs still say 11.
+- All 26 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -86,23 +86,30 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## Open issues
 
-The first was confirmed while fixing the sweep wrappers, items 2-5 by running a
-small probe.
+Items 1-3 were confirmed by running a small probe.
 
-1. **Graph weights are never trained by backprop.** `CircularGraph` is not an
-   `nn.Module`, so `W` and `b` are missing from `net.parameters()` although they
-   receive gradients. `bptt=True`, `CircularNetSup` ("BPTT"), PPO and A2C all
-   leave the graph at its initial values; only the Hebbian rule changes `W`.
-2. **Dale's law is applied to the wrong axis.** Dynamics computes `h @ A.T`, so
+1. **Dale's law is applied to the wrong axis.** Dynamics computes `h @ A.T`, so
    row `i` of `W` holds neuron `i`'s *incoming* weights. `enforce_dale()` and
    `dale_penalty()` constrain rows, not outgoing weights as documented.
    `connection_stats()` likewise has `in_deg` and `out_deg` swapped.
-3. **Early features can be enormous.** With one past sample the z-score divides
+2. **Early features can be enormous.** With one past sample the z-score divides
    by `1e-8`; values around `2e5` and `6e5` appeared in the first six bars. The
    network trains on these during warmup.
-4. **`PPOAgent()` without a network or `n_nodes` crashes** with a `TypeError`.
-5. **PPO and A2C ignore the `mode` setting**, so their "fixed" and "attractor"
+3. **`PPOAgent()` without a network or `n_nodes` crashes** with a `TypeError`.
+4. **PPO and A2C ignore the `mode` setting**, so their "fixed" and "attractor"
    sweep rows do not differ by design (found by reading the code).
+
+## Fixed: graph weights now train by backprop (2026-12-28)
+
+`CircularNeuralNetwork` registers `W` and `b` as `graph_W` and `graph_b`, so
+`bptt=True`, PPO, A2C and the supervised sweep model now learn the graph. After
+each Adam step `constrain_weights()` keeps `W` in [-1, 1] and pruned edges at 0.
+With `bptt=False` (the default) the graph is still changed only by the Hebbian
+rule. Covered by `tests/test_graph_training.py`.
+
+The notebook's own `CircularNetModel` also trains the graph now but does not call
+`constrain_weights()`. Its earlier results, and the ablation and sweep results
+that used `bptt` or these models, predate the change.
 
 ## Fixed sweep bugs (2026-12-28)
 
