@@ -30,6 +30,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/ablation_profitability.py` | Ablations and baselines on synthetic data |
 | `scripts/evaluate_architecture.py` | Out-of-sample comparison of architecture variants |
 | `scripts/evaluate_memory.py` | Memory-across-bars comparison against a GRU |
+| `scripts/fetch_real_data.py`, `evaluate_real.py` | Walk-forward test on real prices |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
 | `tests/` | 32 smoke and regression tests |
@@ -202,6 +203,42 @@ failed `recall_interaction` on seeds 10-17, so it is scored on new seeds 20-27:
   script. The gated network needs 30 epochs for `recall_interaction`, the GRU 10.
 - Carried state and gates are off by default and not wired into
   `CircularBacktest`.
+
+## Real market data (2026-12-28)
+
+`scripts/fetch_real_data.py` then `scripts/evaluate_real.py`. Walk-forward over
+the last 60% of each series in four blocks, expanded features, 3 seeds, settings
+taken from the synthetic work, 15 bp cost per unit of position changed.
+
+Markets: S&P 500 and Nasdaq (daily, 1999-2018), Google (daily, 2004-2013),
+BTC and ETH (daily, 2018-2025), EUR/USD (hourly, 2017-2018).
+
+IC is averaged over all six. Sharpe ratios are annualized and averaged over the
+five daily markets.
+
+| Model | IC | Sharpe before costs | Sharpe after costs |
+|---|---|---|---|
+| Buy and hold | - | 0.47 | **0.47** |
+| Ridge regression | 0.039 | 0.35 | -0.40 |
+| MLP | 0.050 | 0.49 | -0.30 |
+| GRU | 0.055 | 0.58 | -0.14 |
+| Circular network | 0.050 | 0.54 | -0.17 |
+| Circular network, carried state | 0.044 | 0.43 | -0.35 |
+| Circular network, gated state | 0.050 | 0.57 | -0.23 |
+| Online backtest, default | 0.000 | 0.04 | -0.50 |
+| Online backtest, expanded + radius 0.9 | -0.010 | -0.13 | -0.51 |
+
+- **Nothing beats buy and hold after costs.** Offline models change their position
+  by about 0.4 per bar, and costs swamp a weak signal.
+- The circular network is level with the MLP and GRU. Single-market IC has a
+  noise band of about +/-0.04 to 0.06, far wider than these gaps.
+- Memory and gating, which helped on synthetic tasks, add nothing here.
+- The online backtest shows no signal. The settings that helped it on synthetic
+  data did not transfer.
+- EUR/USD is left out of the Sharpe columns: 15 bp per trade is far too high for
+  hourly currency trading and gives Sharpe ratios near -60.
+- Not tested: tuning on real data, lower cost levels, turnover control for the
+  offline models, or a portfolio across markets.
 
 ## Suggested reading order
 
