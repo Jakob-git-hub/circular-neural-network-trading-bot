@@ -151,8 +151,8 @@ class CircularNetPPO:
         self.pos = 0.0
 
     def select(self, x):
-        action, log_prob, value = self.agent.select_action(x)
-        return np.tanh(action), log_prob, value
+        # already squashed to [-1, 1]; must match the action log_prob refers to
+        return self.agent.select_action(x)
 
     def train_episode(self, X, y, position_scale, cost_rate):
         self.pos = 0.0
@@ -237,10 +237,10 @@ class CircularNetA2C:
         acts_t = torch.tensor(acts, dtype=torch.float32)
         old_lp_t = torch.tensor(old_logp, dtype=torch.float32)
         rets_t = torch.tensor(rets, dtype=torch.float32)
-        with torch.no_grad():
-            h = self.net(obs_t, mode="fixed")["h_final"]
+        h = self.net(obs_t, mode="fixed")["h_final"]
         _, logp, values, _ = self._evaluate(h, actions=acts_t)
-        adv = (rets_t - values)
+        # advantage is a constant for the policy loss; the critic learns via vf_loss
+        adv = (rets_t - values).detach()
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
         ratio = torch.exp(logp - old_lp_t)
         surr1 = ratio * adv
@@ -265,6 +265,7 @@ class CircularNetHebbian:
             position_scale=position_scale, lr=lr, hebbian_eta=hebbian_eta,
             commission=cost_rate / 2, slippage=cost_rate / 2,
             hard_dale=hard_dale, bptt=bptt, mode=mode, device="cpu",
+            n_features=n_features,
         )
         self.n_features = self.bt.n_features
 

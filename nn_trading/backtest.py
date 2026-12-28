@@ -42,10 +42,11 @@ class CircularBacktest:
         trade_band: float = 0.0,
         pnl_loss_weight: float = 0.0,
         pos_smooth: float = 0.0,
+        n_features: int = 10,
     ):
         self.device = device
         self.net = CircularNeuralNetwork(
-            n_nodes=n_nodes, n_lobes=n_lobes, steps=steps,
+            n_nodes=n_nodes, n_lobes=n_lobes, n_features=n_features, steps=steps,
             output_lobe=output_lobe, device=device,
         )
         n_features = self.net.input_proj.in_features

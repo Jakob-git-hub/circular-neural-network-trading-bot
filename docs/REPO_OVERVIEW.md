@@ -1,6 +1,6 @@
 # Repository Overview
 
-Orientation notes, written 2026-12-28 against commit `0b51fa7`.
+Orientation notes, written 2026-12-28.
 For design intent see `ARCHITECTURE.md`; for the roadmap see `PROFITABILITY_REVIEW.md`.
 
 ## What it is
@@ -30,7 +30,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/ablation_profitability.py` | Ablations and baselines on synthetic data |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 20 smoke and regression tests |
+| `tests/` | 23 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -52,7 +52,7 @@ been fixed. Do not read them as results of the current code.
 3. Position = `tanh(5 * predicted_return)`, with optional smoothing and trade band.
 4. PnL = position x next return - turnover x (commission + slippage).
 5. Adam step on readout, input projection and predictive coding
-   (graph weights too if `bptt=True`).
+   (`bptt=True` is meant to add the graph weights; see open issue 1).
 6. Hebbian update of the graph weights, gated by dopamine.
 
 The direction head is trained but never used to size trades.
@@ -77,35 +77,46 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 20 tests pass (run 2026-12-28). The other docs still say 11.
+- All 23 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
 - `prune()` and `sprout()` are never called by the backtest, and
   `dale_penalty()` is never added to a loss.
 
-## Issues found while writing this
+## Open issues
 
-Not fixed. Items 1-5 were confirmed by running a small probe; item 6 is from
-reading the code.
+The first was confirmed while fixing the sweep wrappers, items 2-5 by running a
+small probe.
 
-1. **Dale's law is applied to the wrong axis.** Dynamics computes `h @ A.T`, so
+1. **Graph weights are never trained by backprop.** `CircularGraph` is not an
+   `nn.Module`, so `W` and `b` are missing from `net.parameters()` although they
+   receive gradients. `bptt=True`, `CircularNetSup` ("BPTT"), PPO and A2C all
+   leave the graph at its initial values; only the Hebbian rule changes `W`.
+2. **Dale's law is applied to the wrong axis.** Dynamics computes `h @ A.T`, so
    row `i` of `W` holds neuron `i`'s *incoming* weights. `enforce_dale()` and
    `dale_penalty()` constrain rows, not outgoing weights as documented.
    `connection_stats()` likewise has `in_deg` and `out_deg` swapped.
-2. **A2C never trains the network.** `CircularNetA2C._update` computes `h` under
-   `torch.no_grad()`, so only the two heads learn (`experiments/sweep_all.py`).
-3. **The Hebbian sweep wrapper ignores extra features.** `CircularNetHebbian`
-   keeps 10 inputs, so the 22-feature runs are silently truncated to 10.
-4. **Early features can be enormous.** With one past sample the z-score divides
+3. **Early features can be enormous.** With one past sample the z-score divides
    by `1e-8`; values around `2e5` and `6e5` appeared in the first six bars. The
    network trains on these during warmup.
-5. **`PPOAgent()` without a network or `n_nodes` crashes** with a `TypeError`.
-6. **PPO sweep squashes actions twice.** `CircularNetPPO.select` applies `tanh`
-   to an already-squashed action and stores it with the original log-probability.
+4. **`PPOAgent()` without a network or `n_nodes` crashes** with a `TypeError`.
+5. **PPO and A2C ignore the `mode` setting**, so their "fixed" and "attractor"
+   sweep rows do not differ by design (found by reading the code).
 
-Items 2, 3 and 6 mean the sweep's comparison between training methods should not
-be trusted until they are fixed.
+## Fixed sweep bugs (2026-12-28)
+
+Covered by `tests/test_sweep.py`.
+
+- A2C computed the network output under `torch.no_grad()`, so only the heads
+  learned. The advantage is now detached from the policy loss as well.
+- The Hebbian wrapper truncated 22 features to 10. `CircularBacktest` now takes
+  `n_features` (default 10).
+- PPO applied `tanh` twice to actions, which no longer matched their
+  log-probability.
+
+Sweep results produced before these fixes are not comparable. `sweep_all.py`
+appends to `/tmp/sweep_all_results.csv`, so delete that file before re-running.
 
 ## Suggested reading order
 
