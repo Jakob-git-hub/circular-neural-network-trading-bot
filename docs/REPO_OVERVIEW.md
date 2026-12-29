@@ -40,9 +40,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/simple_portfolio.py` | Trend portfolio with 10 ETFs, monthly |
 | `scripts/fast_strategies.py` | Short-horizon rules and their break-even costs |
 | `scripts/fast_executable.py` | Daily reversal as it could be traded |
+| `scripts/paper_reversal.py` | Daily forward log of the reversal |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 53 smoke and regression tests |
+| `tests/` | 57 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -89,7 +90,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 53 tests pass (run 2026-12-28). The other docs still say 11.
+- All 57 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -524,6 +525,13 @@ Run `log` about once a month and commit the file, so the dates can be checked.
 Holdings stay fixed between records, and no orders are placed. First record:
 2026-12-29. The difference is mainly in drawdowns, so expect to need a falling
 market, and probably years, before the two can be told apart.
+
+`scripts/paper_reversal.py log` does the same for the daily reversal. It runs
+on weekdays between 15:30 and 15:50 New York time, refuses at any other time,
+and appends to `paper_trading/reversal.jsonl`; `score` marks finished records at
+0, 1 and 2 bp. It assumes fills at the closing price, so it tests the signal
+forward in time but **not** real spreads, slippage or borrowing fees; those need
+a broker's paper account or real orders. First record: 2026-12-29.
 
 ## Suggested reading order
 
