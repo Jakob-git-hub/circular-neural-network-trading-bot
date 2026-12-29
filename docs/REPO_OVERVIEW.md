@@ -37,9 +37,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/improved_portfolio.py` | Rule-based portfolio with trend filter |
 | `scripts/paper_trade.py` | Forward log of the trend-filter portfolio |
 | `scripts/research_portfolio.py` | Multi-speed trend and class balancing, tested on old funds |
+| `scripts/simple_portfolio.py` | Trend portfolio with 10 ETFs, monthly |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 49 smoke and regression tests |
+| `tests/` | 50 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -86,7 +87,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 49 tests pass (run 2026-12-28). The other docs still say 11.
+- All 50 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -451,6 +452,25 @@ Sharpe after 5 bp:
   differences of about 0.06 here are noise.
 - The 30 `fresh` ETFs (`scripts/fetch_etf_panel.py`) were fetched to test a
   winner, have not been scored, and remain unused.
+
+## A tradeable version: 10 ETFs, monthly (2026-12-29)
+
+`scripts/simple_portfolio.py` applies the trend rule to SPY, IWM, EFA, EEM, IEF,
+TLT, LQD, GLD, DBC and VNQ, rebalanced monthly. The list was committed before
+running. After 5 bp, above cash:
+
+| | 2007-12 Sharpe / worst fall | 2013-26 Sharpe / worst fall |
+|---|---|---|
+| 105 ETFs, daily, trend | 0.30 / -8% | 0.38 / -11% |
+| 10 ETFs, monthly, trend | 0.91 / -5% | 0.39 / -12% |
+| 10 ETFs, monthly, no filter | 0.87 / -11% | 0.37 / -16% |
+
+- It matches the large version in 2013-2026 with far fewer positions and about a
+  third of the trading.
+- Its 2007-2012 lead appears without the filter too, so it comes from the asset
+  mix (more government bonds and gold), and is not expected to repeat.
+- The trend filter again lowers the worst fall (by about half, then a quarter).
+- Both periods have been seen before in other experiments.
 
 ## Paper trading
 
