@@ -37,3 +37,19 @@ def test_liquid_universe_comes_from_the_year_before():
     assert not mask.iloc[0].any()                    # no earlier year
     assert mask.iloc[1].tolist() == [True, False]
     assert mask.iloc[2].tolist() == [False, True]
+
+
+def test_reversal_changes_ignore_the_future():
+    from scripts.reversal_improvements import book
+
+    index = pd.bdate_range("2019-01-01", periods=400)
+    rng = np.random.default_rng(0)
+    daily = pd.DataFrame(rng.normal(0, 0.01, (400, 4)), index=index, columns=list("ABCD"))
+    vix = pd.Series(rng.uniform(10, 40, 400), index=index)
+    mask = daily.notna()
+    later, vix2 = daily.copy(), vix.copy()
+    later.iloc[300:] *= -3
+    vix2.iloc[300:] *= 3
+    a, b = book(daily, mask, True, vix), book(later, mask, True, vix2)
+    pd.testing.assert_frame_equal(a.iloc[:300], b.iloc[:300])
+    assert a.abs().sum(axis=1).max() <= 2.0 + 1e-9
