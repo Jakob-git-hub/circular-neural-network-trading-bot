@@ -46,3 +46,16 @@ def test_classes_get_equal_risk_and_blend_scales_holdings():
     _, blend = portfolio(close, cash, (21, 63, 252), False)
     share = (blend / full.where(full > 0)).iloc[-1]
     assert all(np.isclose(3 * share, np.round(3 * share)))
+
+
+def test_monthly_weights_change_only_after_month_end():
+    from scripts.simple_portfolio import monthly
+
+    close, cash = _prices()
+    w = portfolio(close, cash, True, False)[1]
+    m = monthly(w)
+    changed = m.diff().abs().sum(axis=1) > 0
+    for day in m.index[changed]:
+        i = m.index.get_loc(day)
+        assert i == len(m) - 1 or m.index[i + 1].month != day.month
+        pd.testing.assert_series_equal(m.loc[day], w.loc[day])
