@@ -3,7 +3,9 @@
 ``log`` must run on a trading day between 15:30 and 15:50 New York time. It
 records the weights implied by prices at 15:30, to be filled in that day's
 closing auction and held to the next close. ``score`` marks finished records
-against the closing prices. Commit and push the log straight after each record.
+against the closing prices, also with the book sized by the previous day's VIX
+(a shadow variant from reversal_improvements.py; the records do not change).
+Commit and push the log straight after each record.
 
     python scripts/paper_reversal.py log
     python scripts/paper_reversal.py score
@@ -82,6 +84,20 @@ def score(records: list[dict], close: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
+def vix_scale(vix: pd.Series) -> pd.Series:
+    """Yesterday's VIX over its one-year median, at most 2 (as in the backtest)."""
+    return (vix / vix.rolling(252, min_periods=126).median()).shift(1).clip(upper=2.0).fillna(1.0)
+
+
+def scaled(records: list[dict], scale: pd.Series) -> list[dict]:
+    out = []
+    for r in records:
+        k = float(scale.get(pd.Timestamp(r["date"]), np.nan))
+        if np.isfinite(k):
+            out.append({**r, "weights": {t: w * k for t, w in r["weights"].items()}})
+    return out
+
+
 def daily_history(tickers: list[str], start: str):
     import yfinance as yf
 
@@ -139,11 +155,18 @@ def main() -> None:
     start = pd.Timestamp(records[0]["date"]) - pd.Timedelta(days=10)
     close, _ = daily_history(held, str(start.date()))
     close = close[close.index.date < now.date()]          # finished days only
-    result = score(records, close)
+    vix, _ = daily_history(["^VIX"], str((start - pd.Timedelta(days=500)).date()))
+    scale = vix_scale(vix["^VIX"].dropna())
+    versions = {"current rule": records, "sized by VIX": scaled(records, scale)}
+    for name, version in versions.items():
+        report(name, score(version, close), len(records))
+
+
+def report(name: str, result: pd.DataFrame, logged: int) -> None:
     if result.empty:
-        print("no record has a finished next day yet")
+        print(f"{name}: no record has a finished next day yet")
         return
-    print(f"{len(result)} scored days of {len(records)} records")
+    print(f"{name}: {len(result)} scored days of {logged} records")
     for bp in COSTS_BP:
         net = result["gross"] - bp * 1e-4 * result["traded"]
         line = f"  at {bp} bp: total {(1 + net).prod() - 1:+.2%}"
@@ -151,7 +174,7 @@ def main() -> None:
             line += f", Sharpe {net.mean() / net.std() * np.sqrt(252):+.2f}"
         print(line)
     if len(result) < 500:
-        print("Under two years of days: too few to tell this from luck.")
+        print("  Under two years of days: too few to tell this from luck.")
 
 
 if __name__ == "__main__":

@@ -43,3 +43,16 @@ def test_scoring_uses_the_next_close_and_charges_exits():
     two = score([{"date": d, "weights": book} for d in ("2027-01-05", "2027-01-06")], close)
     assert two["traded"].tolist() == [1.0, 1.0]       # held over, then closed
     assert score([{"date": "2027-01-07", "weights": book}], close).empty
+
+
+def test_vix_sizing_uses_the_previous_day():
+    from scripts.paper_reversal import scaled, vix_scale
+
+    index = pd.bdate_range("2026-01-01", periods=200)
+    vix = pd.Series(20.0, index=index)
+    vix.iloc[-2], vix.iloc[-1] = 30.0, 80.0
+    scale = vix_scale(vix)
+    assert scale.iloc[-1] == pytest.approx(1.5)        # today's 80 is not used
+    record = {"date": str(index[-1].date()), "weights": {"A": 0.5}}
+    assert scaled([record], scale)[0]["weights"] == {"A": 0.75}
+    assert record["weights"] == {"A": 0.5}             # the log is left as it was

@@ -43,7 +43,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/paper_reversal.py` | Daily forward log of the reversal |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 57 smoke and regression tests |
+| `tests/` | 59 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -90,7 +90,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 57 tests pass (run 2026-12-28). The other docs still say 11.
+- All 59 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -516,6 +516,23 @@ volume the year before. Sharpe ratio:
 - Half of a one-cent spread is a median 0.5 bp on these ETFs, under 1 bp for 25
   of 30. Spreads at the time may have been wider than one cent.
 - The ETF list was chosen today.
+
+### Changes tried on the reversal
+
+`scripts/reversal_improvements.py`; settings and pass rule committed before the
+run. Next-open trading, break-even cost in bp (Sharpe at 1 bp):
+
+| | 30 liquid, 2008-16 | 30 liquid, 2017-26 | 58 new, 2008-16 | 58 new, 2017-26 |
+|---|---|---|---|---|
+| Current rule | 3.0 (0.59) | 3.6 (0.82) | 1.3 (0.14) | 2.3 (0.50) |
+| Residual reversal | 2.0 (0.32) | 2.5 (0.49) | 1.0 (-0.03) | 1.1 (0.04) |
+| Sized by VIX | 3.7 (0.61) | 3.9 (0.73) | 1.9 (0.28) | 2.4 (0.45) |
+
+- Residual reversal is worse everywhere.
+- VIX sizing passes the pre-set rule (higher break-even in all four), but its
+  Sharpe at 1 bp is **lower in 2017-2026**; the gain is from taking more risk on
+  high-return days. `paper_reversal.py score` reports it next to the current
+  rule, which is unchanged.
 
 ## Paper trading
 
