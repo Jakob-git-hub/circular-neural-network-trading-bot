@@ -36,9 +36,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/research_strategy.py`, `final_check.py` | Research-based strategies and their out-of-sample check |
 | `scripts/improved_portfolio.py` | Rule-based portfolio with trend filter |
 | `scripts/paper_trade.py` | Forward log of the trend-filter portfolio |
+| `scripts/research_portfolio.py` | Multi-speed trend and class balancing, tested on old funds |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 47 smoke and regression tests |
+| `tests/` | 48 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -85,7 +86,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 47 tests pass (run 2026-12-28). The other docs still say 11.
+- All 48 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -404,6 +405,31 @@ once (`--target multi`, 0.29 trees, 0.32 circular, 0.02 ridge) and averaging
 models (trees + circular 0.65, adding ridge 0.63, multi-horizon averages
 0.29-0.35). **Nothing improved on it**, so the model is unchanged and no further
 ETFs were spent on testing.
+
+## Research-based portfolio rules (2026-12-29)
+
+`scripts/research_portfolio.py`: trend over 1, 3 and 12 months (`blend`, after
+Hurst, Ooi and Pedersen) and equal risk per asset class (`classes`, after Asness,
+Frazzini and Pedersen). Rules were committed before a single run on 1988-1999
+mutual funds, which no experiment had used. Sharpe ratio / worst fall:
+
+| | 1988-99 funds (fresh) | 2000-06 | 2007-12 | 2013-26 |
+|---|---|---|---|---|
+| Hold everything | 1.08 / -15% | 0.36 / -22% | 0.35 / -16% | 0.39 / -15% |
+| 12-month trend | 1.13 / -11% | 0.45 / -14% | 0.30 / -8% | 0.38 / -11% |
+| Blend | 1.23 / -9% | 0.32 / -15% | 0.29 / -8% | 0.30 / -9% |
+| Classes | 1.06 / -15% | 0.13 / -22% | 0.86 / -11% | -0.03 / -15% |
+| Classes + blend | 1.18 / -10% | -0.01 / -15% | 0.81 / -5% | -0.15 / -10% |
+
+- **No rule reliably raises the Sharpe ratio.** On the fresh test every 95%
+  interval for the difference from holding everything includes zero.
+- **Trend rules do cut the worst fall** in all four periods, at some cost in
+  return. The blend is not clearly better than the plain 12-month rule.
+- **Equal risk per class is not robust:** good in 2007-2012, significantly worse
+  in 2013-2026.
+- 1988-1999 was a strong market, and the funds were picked because they have long
+  histories, so their levels are flattered.
+- The paper-trading rule is unchanged (12-month trend).
 
 ## Paper trading
 
