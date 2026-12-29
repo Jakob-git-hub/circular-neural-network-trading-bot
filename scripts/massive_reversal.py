@@ -63,6 +63,18 @@ def evaluate(close: pd.DataFrame, at_1530: pd.DataFrame, mask: pd.DataFrame):
     return gross.iloc[1:], traded.iloc[1:]
 
 
+def yahoo_panels(tickers: list[str]):
+    """The same two price tables from Yahoo's hourly bars (about two years)."""
+    import yfinance as yf
+
+    bars_ = yf.download(tickers, period="729d", interval="1h", auto_adjust=True,
+                        progress=False, threads=4)
+    bars_.index = bars_.index.tz_convert("America/New_York").tz_localize(None)
+    late = bars_[bars_.index.strftime("%H:%M") == "15:30"]["Open"]
+    close = bars_["Close"].groupby(bars_.index.normalize()).last()
+    return close, late.set_axis(late.index.normalize())
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
@@ -78,11 +90,17 @@ def main() -> None:
     tickers = sorted(mask.columns[mask.loc[args.start:args.end].any()])
     close, at_1530 = panels(tickers, args.start, args.end, args.cache)
 
-    gross, traded = evaluate(close, at_1530, mask[tickers])
-    row = summarise(gross, traded)
-    print(f"\n{gross.index[0]:%Y-%m-%d} to {gross.index[-1]:%Y-%m-%d}, {len(gross)} days, "
+    y_day = panel.pivot(index="date", columns="ticker", values="close")[tickers]
+    _, y_1530 = yahoo_panels(tickers)
+    shared = (at_1530.dropna(how="all").index.intersection(y_1530.index)
+              .intersection(y_day.index).intersection(mask.index))
+    rows = {}
+    for name, (c, p) in {"Massive": (close, at_1530), "Yahoo": (y_day, y_1530)}.items():
+        gross, traded = evaluate(c.loc[shared], p.reindex(shared)[tickers], mask[tickers])
+        rows[name] = summarise(gross, traded)
+    print(f"\n{shared[0]:%Y-%m-%d} to {shared[-1]:%Y-%m-%d}, {len(shared) - 1} shared days, "
           f"{len(tickers)} tickers used")
-    print(pd.DataFrame({"Massive": row}).T.to_string(float_format=lambda v: f"{v:+.2f}"))
+    print(pd.DataFrame(rows).T.to_string(float_format=lambda v: f"{v:+.2f}"))
 
 
 if __name__ == "__main__":
