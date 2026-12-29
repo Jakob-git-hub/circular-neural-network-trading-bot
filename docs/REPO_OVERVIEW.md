@@ -32,9 +32,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/evaluate_memory.py` | Memory-across-bars comparison against a GRU |
 | `scripts/fetch_real_data.py`, `evaluate_real.py` | Walk-forward test on real prices |
 | `scripts/reduce_turnover.py` | Slower trading rules on saved signals |
+| `scripts/*cross_section.py`, `fetch_etf_panel.py` | Ranking ETFs against each other |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 35 smoke and regression tests |
+| `tests/` | 39 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -81,7 +82,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 35 tests pass (run 2026-12-28). The other docs still say 11.
+- All 39 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -291,6 +292,46 @@ second half:
 - At 2 bp the signals are mostly positive but none beats buy and hold.
 - Positions average close to zero, so these results are not hidden buy and hold.
 - No model is consistently best.
+
+## Ranking many assets, with other markets as inputs (2026-12-29)
+
+`scripts/fetch_etf_panel.py`, `evaluate_cross_section.py`,
+`report_cross_section.py`. 49 ETFs (sectors, countries, bonds, commodities,
+currencies). Models rank them by expected return over 5 or 20 days; the
+portfolio is long the top and short the bottom. Refit every two years, test
+2013-2026, 3 seeds averaged, settings not tuned on this data.
+
+Sharpe ratios, annualized. "Own" uses only each asset's history; "+ markets"
+adds recent moves in SPY, TLT, gold, dollar, oil, high yield and emerging
+markets.
+
+| Strategy | Days | IC | Before costs | After 5 bp |
+|---|---|---|---|---|
+| Circular, own | 20 | 0.053 | 0.35 | 0.29 |
+| Circular, + markets | 20 | 0.027 | 0.03 | -0.07 |
+| MLP, own | 20 | 0.040 | 0.18 | 0.10 |
+| MLP, + markets | 20 | 0.026 | 0.03 | -0.08 |
+| Ridge | 20 | 0.031 | 0.03 | -0.02 |
+| Circular, own | 5 | 0.043 | 0.33 | 0.09 |
+| Circular, + markets | 5 | 0.034 | 0.26 | -0.02 |
+| MLP, own | 5 | 0.045 | 0.34 | 0.06 |
+| MLP, + markets | 5 | 0.040 | 0.38 | 0.07 |
+| Ridge | 5 | 0.036 | 0.21 | -0.01 |
+| 12-month momentum rule (no model) | 5 | 0.039 | 0.30 | 0.24 |
+| SPY buy and hold | - | - | - | 0.87 |
+
+- **Ranking finds a signal.** IC is positive, with t-statistics of 3-5 at 5 days
+  and for the circular network at 20 days. This is the most consistent evidence
+  of predictability in any experiment here.
+- **It is too weak to matter.** No portfolio is clearly above zero after costs: a
+  Sharpe ratio over 14 years has a standard error of about 0.27.
+- **Other markets as inputs did not help**, and mostly hurt at 20 days.
+- The best model is about level with a one-line momentum rule. It is also the
+  best of 12 combinations, and fell from 0.59 (first half) to 0.17 (second).
+- The portfolios correlate 0.25-0.6 with SPY, so they would not have improved a
+  plain SPY holding.
+- Not modelled: borrow fees for short positions. The ETF list was chosen today
+  from funds that still exist.
 
 ## Suggested reading order
 
