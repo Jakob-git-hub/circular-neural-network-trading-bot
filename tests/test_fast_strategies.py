@@ -25,3 +25,15 @@ def test_intraday_holds_the_sign_of_the_first_hour():
     assert len(gross) == 1                           # first day has no prior close
     assert np.isclose(gross.iloc[0], +0.01)          # fell by 10:30, so short into -1%
     assert traded.iloc[0] == 2.0
+
+
+def test_liquid_universe_comes_from_the_year_before():
+    from scripts.fast_executable import liquid_mask
+
+    index = pd.to_datetime(["2020-06-01", "2021-06-01", "2022-06-01"])
+    close = pd.DataFrame(1.0, index=index, columns=["A", "B"])
+    volume = pd.DataFrame({"A": [9, 1, 1], "B": [1, 9, 9]}, index=index)
+    mask = liquid_mask(close, volume, top=1)
+    assert not mask.iloc[0].any()                    # no earlier year
+    assert mask.iloc[1].tolist() == [True, False]
+    assert mask.iloc[2].tolist() == [False, True]
