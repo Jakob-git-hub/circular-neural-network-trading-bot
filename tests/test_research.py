@@ -59,3 +59,20 @@ def test_targets_look_no_further_than_their_horizon():
         cut = 500 - max(days)
         np.testing.assert_array_equal(a[:cut], b[:cut])
         assert not np.allclose(a[cut + 1:500], b[cut + 1:500])
+
+
+def test_engineered_features_ignore_the_future():
+    from scripts.research_strategy import GROUPS, extra_frames
+
+    close = _panel()[0]
+    noise = np.random.default_rng(3)
+    prices = {"open": close * 1.001, "high": close * 1.01, "low": close * 0.99}
+    later = close.copy()
+    later.iloc[700:] *= noise.uniform(0.5, 2.0, later.iloc[700:].shape)
+    prices2 = {"open": later * 1.001, "high": later * 1.01, "low": later * 0.99}
+    a = extra_frames(GROUPS, close, close[list(ind.BETA_TO)], prices)
+    b = extra_frames(GROUPS, later, later[list(ind.BETA_TO)], prices2)
+    for name in a:
+        np.testing.assert_allclose(a[name].iloc[:700], b[name].iloc[:700],
+                                   rtol=1e-7, atol=1e-9, err_msg=name)
+        assert a[name].iloc[600:700].notna().any().any(), name

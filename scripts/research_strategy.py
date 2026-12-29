@@ -30,6 +30,7 @@ from evaluate_cross_section import build as previous_features
 from nn_trading import indicators as ind
 from nn_trading.cnn import CircularNeuralNetwork
 
+GROUPS = ("residual", "overnight", "range", "peers")
 HOLD_TARGET = 20      # days ahead for the mse and rank targets
 TRAIN_COST = 0.0005   # cost charged inside the sharpe objective
 TARGET_VOL = 0.10     # annualized, per asset, for time-series positions
@@ -49,15 +50,41 @@ def load_panel(folder, universes):
     return close, volume, read("core", "close")[list(ind.BETA_TO)], read("macro", "close")
 
 
+def load_prices(folder, universes, close):
+    """Open, high and low on the same dates and columns as ``close``."""
+    parts = [pd.read_csv(Path(folder) / f"{u}.csv", parse_dates=["date"]) for u in universes]
+    panel = pd.concat(parts).drop_duplicates(["date", "ticker"])
+    return {f: panel.pivot(index="date", columns="ticker", values=f)
+            .loc[close.index, close.columns] for f in ("open", "high", "low")}
+
+
 def zscore(frame):
     return frame.sub(frame.mean(axis=1), axis=0).div(frame.std(axis=1) + 1e-12, axis=0)
 
 
-def make_features(close, volume, markets, macro, kind):
+def extra_frames(groups, close, markets, prices):
+    """The engineered feature groups; ``prices`` holds open, high and low."""
+    frames = {}
+    for group in groups:
+        if group == "residual":
+            frames.update(ind.residual_features(close, markets["SPY"]))
+        elif group == "overnight":
+            frames.update(ind.overnight_features(prices["open"], close))
+        elif group == "range":
+            frames.update(ind.range_features(prices["high"], prices["low"], close))
+        elif group == "peers":
+            frames.update(ind.peer_features(close))
+        else:
+            raise ValueError(f"unknown feature group {group}")
+    return frames
+
+
+def make_features(close, volume, markets, macro, kind, groups=(), prices=None):
     """[days, assets, k], raw scale; NaN where history is too short."""
     if kind == "previous":
         return previous_features(close, volume, 20, False)[0]
     frames = ind.asset_features(close, volume, markets, macro["^VIX"])
+    frames.update(extra_frames(groups, close, markets, prices))
     layers = [f.to_numpy() for f in frames.values()]
     layers += [zscore(f).to_numpy() for f in frames.values()]
     common = ind.market_features(macro).to_numpy()
@@ -201,6 +228,7 @@ def main() -> None:
     ap.add_argument("--loss", choices=["mse", "rank", "sharpe"], default="mse")
     ap.add_argument("--target", choices=list(TARGET_DAYS), default="return")
     ap.add_argument("--features", choices=["research", "previous"], default="research")
+    ap.add_argument("--groups", nargs="*", choices=GROUPS, default=[])
     ap.add_argument("--train-universe", nargs="+", default=["core"])
     ap.add_argument("--eval-universe", default="core")
     ap.add_argument("--years", type=int, nargs=2, default=[2013, 2019])
@@ -210,7 +238,8 @@ def main() -> None:
 
     universes = list(dict.fromkeys(args.train_universe + [args.eval_universe]))
     close, volume, markets, macro = load_panel(args.folder, universes)
-    X = make_features(close, volume, markets, macro, args.features)
+    prices = load_prices(args.folder, universes, close) if args.groups else None
+    X = make_features(close, volume, markets, macro, args.features, args.groups, prices)
     y, next_day, vol = make_targets(close, args.task, args.target)
     keep = pd.read_csv(Path(args.folder) / f"{args.eval_universe}.csv")["ticker"].unique()
     columns = np.flatnonzero(close.columns.isin(keep))

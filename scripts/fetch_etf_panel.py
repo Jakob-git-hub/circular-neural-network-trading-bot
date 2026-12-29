@@ -28,6 +28,9 @@ EXTRA = ("XBI XOP XME XRT XHB KBE KRE SMH IBB ITB IYR IYT VGK VPL ILF FXI "
 # never used to choose anything: the final check
 HOLDOUT = ("IYF IYH IYE IYK IYC IYJ IYM IYW IYZ IDU OIH PPH RSP IWN IWO IJH "
            "VB VO EZU EPP EZA TUR THD ECH FXF SLX MOO PHO").split()
+# a second never-used set, for checking the feature engineering
+FRESH = ("IGV SOXX IGE IGM FDN PBW DVY SDY VIG RWX IGF IAU DBE DBP PPA ITA IHI "
+         "IHF KIE KCE XSD GXC SCZ EFV EFG IWB IWV SHV MBB BWX").split()
 # market-wide series: volatility index, 3-month version, 10y and 3m yields
 MACRO = "^VIX ^VIX3M ^TNX ^IRX".split()
 
@@ -35,7 +38,7 @@ MACRO = "^VIX ^VIX3M ^TNX ^IRX".split()
 def download(tickers, target: Path) -> None:
     raw = yf.download(tickers, start="2007-01-01", auto_adjust=True,
                       progress=False, threads=4)
-    panel = raw[["Close", "Volume"]].stack(level=1, future_stack=True).dropna(
+    panel = raw[["Open", "High", "Low", "Close", "Volume"]].stack(level=1, future_stack=True).dropna(
         subset=["Close"])
     panel.index.names = ["date", "ticker"]
     panel.columns = [c.lower() for c in panel.columns]
@@ -49,7 +52,8 @@ def main() -> None:
     target = Path(sys.argv[1] if len(sys.argv) > 1 else "data/etf_panel.csv")
     target.parent.mkdir(parents=True, exist_ok=True)
     download(TICKERS, target)
-    for name, tickers in [("extra", EXTRA), ("holdout", HOLDOUT), ("macro", MACRO)]:
+    for name, tickers in [("extra", EXTRA), ("holdout", HOLDOUT), ("fresh", FRESH),
+                          ("macro", MACRO)]:
         download(tickers, target.with_name(f"{name}.csv"))
 
 
