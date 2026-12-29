@@ -35,16 +35,31 @@ PERIODS = {"2000-2006 (unused until now)": ("2000-01-01", "2006-12-31"),
            "2013-2026 (seen before)": ("2013-01-01", "2026-12-31")}
 
 
-def portfolio(close: pd.DataFrame, cash: pd.Series, trend: bool, voltgt: bool):
-    """Daily excess returns and weights. Weights at day t use closes up to t."""
+def portfolio(close: pd.DataFrame, cash: pd.Series, trend, voltgt: bool,
+              classes: dict | None = None):
+    """Daily excess returns and weights. Weights at day t use closes up to t.
+
+    ``trend`` is False, True (12-month) or a tuple of lookbacks in days, in which
+    case the holding is the share of them with a positive return. ``classes``
+    maps ticker to asset class and gives each class the same risk.
+    """
     daily = close.pct_change(fill_method=None)
     vol = daily.ewm(span=60, min_periods=60).std() * np.sqrt(252)
     # an ETF joins once it has a year of history
     live = close.notna() & close.shift(252).notna() & (vol > 0)
     w = (ASSET_VOL / vol).clip(upper=10.0).where(live, 0.0)
-    w = w.div(live.sum(axis=1).clip(lower=1), axis=0).fillna(0.0)
+    if classes is None:
+        w = w.div(live.sum(axis=1).clip(lower=1), axis=0).fillna(0.0)
+    else:
+        label = pd.Series(classes).reindex(close.columns)
+        members = live.T.groupby(label).transform("sum").T        # per class
+        n_classes = live.T.groupby(label).any().sum()             # classes live
+        w = (w / members.where(members > 0)).div(n_classes.clip(lower=1), axis=0).fillna(0.0)
     if trend:
-        w = w.where(close / close.shift(252) - 1.0 > 0, 0.0)
+        lookbacks = (252,) if trend is True else trend
+        share = sum((close / close.shift(h) - 1.0 > 0).astype(float)
+                    for h in lookbacks) / len(lookbacks)
+        w = w * share
     if voltgt:
         recent = (w.shift(1) * daily).sum(axis=1).rolling(21).std() * np.sqrt(252)
         gross = w.sum(axis=1).replace(0, np.nan)

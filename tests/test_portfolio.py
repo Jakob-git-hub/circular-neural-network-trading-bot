@@ -33,3 +33,16 @@ def test_late_listing_waits_for_a_year_of_history():
     close, cash = _prices()
     _, w = portfolio(close, cash, False, False)
     assert (w["D"].iloc[:552] == 0).all() and w["D"].iloc[-1] > 0
+
+
+def test_classes_get_equal_risk_and_blend_scales_holdings():
+    close, cash = _prices()
+    classes = {"A": "x", "B": "x", "C": "x", "D": "y"}
+    _, w = portfolio(close, cash, False, False, classes)
+    vol = close.pct_change(fill_method=None).ewm(span=60, min_periods=60).std() * np.sqrt(252)
+    risk = (w * vol).iloc[-1]
+    assert risk["D"] == pytest.approx(risk[["A", "B", "C"]].sum())
+    _, full = portfolio(close, cash, False, False)
+    _, blend = portfolio(close, cash, (21, 63, 252), False)
+    share = (blend / full.where(full > 0)).iloc[-1]
+    assert all(np.isclose(3 * share, np.round(3 * share)))
