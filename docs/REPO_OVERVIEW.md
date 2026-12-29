@@ -39,9 +39,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/research_portfolio.py` | Multi-speed trend and class balancing, tested on old funds |
 | `scripts/simple_portfolio.py` | Trend portfolio with 10 ETFs, monthly |
 | `scripts/fast_strategies.py` | Short-horizon rules and their break-even costs |
+| `scripts/fast_executable.py` | Daily reversal as it could be traded |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 52 smoke and regression tests |
+| `tests/` | 53 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -88,7 +89,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 52 tests pass (run 2026-12-28). The other docs still say 11.
+- All 53 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -495,6 +496,25 @@ settings. Sharpe ratio before costs and after costs per unit traded:
 - On the 7 most liquid ETFs, next-open reversal broke even at 0.7 bp
   (2007-2016) and 2.0 bp (2017-2026).
 - The circular network was not re-run at this horizon.
+
+### Executable version (costs under 1 bp)
+
+`scripts/fast_executable.py`: daily reversal on the 30 ETFs with the most dollar
+volume the year before. Sharpe ratio:
+
+| | 0 bp | 1 bp | 2 bp | Break-even |
+|---|---|---|---|---|
+| 2024-02 on: signal 15:30, trade in closing auction | 0.86 | 0.54 | 0.21 | 2.7 bp |
+| 2008-2016: signal close, trade next open | 0.89 | 0.59 | 0.30 | 3.0 bp |
+| 2017-2026: signal close, trade next open | 1.14 | 0.82 | 0.50 | 3.6 bp |
+
+- The 15:30 version is the realistic one, but has only 720 days: its standard
+  error is about 0.7, so it is **not distinguishable from zero**.
+- At 1 bp it made about 6% a year (15:30 version) to 9% (2017-2026) on a book
+  of 1 (half long, half short), before short borrowing fees and market impact.
+- Half of a one-cent spread is a median 0.5 bp on these ETFs, under 1 bp for 25
+  of 30. Spreads at the time may have been wider than one cent.
+- The ETF list was chosen today.
 
 ## Paper trading
 
