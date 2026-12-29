@@ -25,7 +25,7 @@ def test_no_look_ahead(trend, voltgt):
     r2, w2 = portfolio(changed, cash, trend, voltgt)
     pd.testing.assert_frame_equal(w.iloc[:500], w2.iloc[:500])
     pd.testing.assert_series_equal(r.iloc[:500], r2.iloc[:500])
-    assert (w.iloc[:500]["D"] == 0).all() or w["D"].iloc[:550].eq(0).any()
+    assert (w.iloc[:500]["D"] == 0).all()     # not yet a year of history
     assert w.sum(axis=1).max() <= (2.0 + 1e-9 if voltgt else 40)
 
 

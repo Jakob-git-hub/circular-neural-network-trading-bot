@@ -34,9 +34,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/reduce_turnover.py` | Slower trading rules on saved signals |
 | `scripts/*cross_section.py`, `fetch_etf_panel.py` | Ranking ETFs against each other |
 | `scripts/research_strategy.py`, `final_check.py` | Research-based strategies and their out-of-sample check |
+| `scripts/improved_portfolio.py` | Rule-based portfolio with trend filter |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 41 smoke and regression tests |
+| `tests/` | 44 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -83,7 +84,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 41 tests pass (run 2026-12-28). The other docs still say 11.
+- All 44 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -369,6 +370,30 @@ a single run on 2020-2026 and on the held-back ETFs. Sharpe after 5 bp:
   with them than with the previous features in all three periods.
 - The circular network was not the best model in any development comparison.
 - Both checks are now used up. Further tuning needs new data to judge it.
+
+## Rule-based improvements to holding everything (2026-12-29)
+
+`scripts/improved_portfolio.py`: nothing is fitted, and the textbook settings
+were committed before any results were computed. After 5 bp costs, **in excess
+of the T-bill rate**. 2000-2006 had not been used by any earlier experiment.
+
+| | Sharpe | | | Worst fall (%) | | |
+|---|---|---|---|---|---|---|
+| | 2000-06 | 2007-12 | 2013-26 | 2000-06 | 2007-12 | 2013-26 |
+| Hold everything, equal risk | 0.36 | 0.35 | 0.39 | -22 | -16 | -15 |
+| + 12-month trend filter | 0.45 | 0.30 | 0.38 | -14 | -8 | -11 |
+| + volatility targeting | 0.16 | 0.34 | 0.24 | -42 | -25 | -24 |
+| + both | -0.07 | 0.31 | 0.22 | -50 | -25 | -28 |
+| SPY only | -0.01 | 0.17 | 0.78 | -52 | -56 | -34 |
+
+- **The trend filter is the one useful change:** the worst fall shrank by about a
+  quarter to a half in all three periods, with a similar Sharpe ratio. Return
+  was lower, because volatility was lower too.
+- Volatility targeting did not help.
+- SPY alone was far ahead in 2013-2026 and far behind before that.
+- Sharpe ratios earlier in this file do **not** subtract the T-bill rate, so they
+  are higher than these, most of all for 2023-2026.
+- The ETF list was chosen today, and few funds existed in 2000 (28 of 105).
 
 ## Suggested reading order
 
