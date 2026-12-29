@@ -19,3 +19,15 @@ def test_bars_follow_pages_and_use_new_york_time():
 def test_key_only_goes_to_massive():
     with pytest.raises(ValueError):
         get_json("https://api.massive.com.example.org/v2")
+
+
+def test_reversal_fills_at_the_close_and_earns_the_next_day():
+    import pandas as pd
+    from scripts.massive_reversal import evaluate
+
+    days = pd.bdate_range("2026-01-05", periods=3)
+    close = pd.DataFrame({"A": [100, 100, 110.0], "B": [100, 100, 100.0]}, index=days)
+    at_1530 = pd.DataFrame({"A": [100, 99, 110.0], "B": [100, 101, 100.0]}, index=days)
+    gross, traded = evaluate(close, at_1530, close.notna())
+    assert gross.tolist() == pytest.approx([0.0, 0.05])   # bought A on day 2
+    assert traded.tolist() == pytest.approx([0.0, 1.0])
