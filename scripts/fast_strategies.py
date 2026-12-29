@@ -22,11 +22,16 @@ import pandas as pd
 LIQUID = ["SPY", "QQQ", "IWM", "EFA", "EEM", "TLT", "GLD"]
 
 
-def reversal(close: pd.DataFrame, delay: int = 0):
-    """Daily gross return and notional traded. Gross exposure is 1."""
+def reversal(close: pd.DataFrame, delay: int = 0, open_: pd.DataFrame | None = None):
+    """Daily gross return and notional traded. Gross exposure is 1.
+
+    With ``open_``, trade at the next open instead of the signal's own close.
+    """
     daily = close.pct_change(fill_method=None)
     signal = -daily.sub(daily.mean(axis=1), axis=0)
     w = signal.div(signal.abs().sum(axis=1).replace(0, np.nan), axis=0).fillna(0.0)
+    if open_ is not None:                    # held from one open to the next
+        daily, delay = open_.pct_change(fill_method=None), delay + 1
     held = w.shift(1 + delay).fillna(0.0)
     return (held * daily.fillna(0.0)).sum(axis=1), held.diff().abs().sum(axis=1)
 
@@ -75,7 +80,9 @@ def main() -> None:
         for name, (g, t) in [
                 ("reversal, all ETFs", reversal(close)),
                 ("reversal, all ETFs, 1 day late", reversal(close, 1)),
+                ("reversal, all ETFs, next open", reversal(close, open_=open_)),
                 ("reversal, 7 liquid", reversal(close[LIQUID])),
+                ("reversal, 7 liquid, next open", reversal(close[LIQUID], open_=open_[LIQUID])),
                 ("overnight, 7 liquid", overnight(open_[LIQUID], close[LIQUID]))]:
             rows[f"{a}-{b} {name}"] = summarise(g[a:b], t[a:b])
 

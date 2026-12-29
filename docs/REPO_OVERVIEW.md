@@ -38,9 +38,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/paper_trade.py` | Forward log of the trend-filter portfolio |
 | `scripts/research_portfolio.py` | Multi-speed trend and class balancing, tested on old funds |
 | `scripts/simple_portfolio.py` | Trend portfolio with 10 ETFs, monthly |
+| `scripts/fast_strategies.py` | Short-horizon rules and their break-even costs |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 50 smoke and regression tests |
+| `tests/` | 52 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -87,7 +88,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 50 tests pass (run 2026-12-28). The other docs still say 11.
+- All 52 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -471,6 +472,29 @@ running. After 5 bp, above cash:
   mix (more government bonds and gold), and is not expected to repeat.
 - The trend filter again lowers the worst fall (by about half, then a quarter).
 - Both periods have been seen before in other experiments.
+
+## Fast trading (2026-12-29)
+
+`scripts/fast_strategies.py`, published short-horizon effects with fixed
+settings. Sharpe ratio before costs and after costs per unit traded:
+
+| 2017-2026 | 0 bp | 1 bp | 2 bp | 5 bp | Break-even |
+|---|---|---|---|---|---|
+| Daily reversal, 77 ETFs, trade at the signal's close | 1.14 | 0.78 | 0.42 | -0.67 | 3.2 bp |
+| Same, trade at the next open | 0.87 | 0.50 | 0.12 | -1.01 | 2.3 bp |
+| Same, trade at the next close | 0.10 | -0.28 | -0.65 | -1.78 | 0.3 bp |
+| Overnight hold, 7 liquid ETFs | 0.89 | 0.38 | -0.13 | -1.65 | 1.8 bp |
+| Intraday momentum, 7 liquid ETFs (2024-02 on) | 0.21 | -2.29 | -4.79 | -12.30 | 0.1 bp |
+
+- Reversal is the only candidate. It needs all-in costs (spread, fees, impact)
+  well under 2-3 bp per trade, and it trades about its full book daily.
+- 2007-2016 was a little stronger (break-even 4.2 bp at the signal's close,
+  2.7 bp at the next open).
+- Short borrowing costs are not included. Part of the gross reversal may be
+  noise in closing prices that cannot actually be traded.
+- On the 7 most liquid ETFs, next-open reversal broke even at 0.7 bp
+  (2007-2016) and 2.0 bp (2017-2026).
+- The circular network was not re-run at this horizon.
 
 ## Paper trading
 
