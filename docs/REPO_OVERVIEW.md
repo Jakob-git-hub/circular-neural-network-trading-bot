@@ -39,7 +39,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/research_portfolio.py` | Multi-speed trend and class balancing, tested on old funds |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 48 smoke and regression tests |
+| `tests/` | 49 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -86,7 +86,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 48 tests pass (run 2026-12-28). The other docs still say 11.
+- All 49 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -430,6 +430,27 @@ mutual funds, which no experiment had used. Sharpe ratio / worst fall:
 - 1988-1999 was a strong market, and the funds were picked because they have long
   histories, so their levels are flattered.
 - The paper-trading rule is unchanged (12-month trend).
+
+## Feature engineering on the ranking model (2026-12-29)
+
+Added to the decision-tree ranker, one group at a time (`--groups`), 2013-2019,
+Sharpe after 5 bp:
+
+| Features | Sharpe |
+|---|---|
+| Current set | 0.59 |
+| + similar assets' recent moves (`peers`) | 0.60 |
+| + daily high-low range (`range`) | 0.57 |
+| + overnight and intraday returns (`overnight`) | 0.53 |
+| + market-adjusted momentum (`residual`) | 0.39 |
+| + all four | 0.26 |
+
+- **No group helped.** Adding all of them hurt most.
+- The current model scored 0.65 on an earlier download of the same prices. The
+  inputs are almost identical and the two sets of scores correlate 0.994, so
+  differences of about 0.06 here are noise.
+- The 30 `fresh` ETFs (`scripts/fetch_etf_panel.py`) were fetched to test a
+  winner, have not been scored, and remain unused.
 
 ## Paper trading
 
