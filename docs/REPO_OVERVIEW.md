@@ -35,9 +35,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/*cross_section.py`, `fetch_etf_panel.py` | Ranking ETFs against each other |
 | `scripts/research_strategy.py`, `final_check.py` | Research-based strategies and their out-of-sample check |
 | `scripts/improved_portfolio.py` | Rule-based portfolio with trend filter |
+| `scripts/paper_trade.py` | Forward log of the trend-filter portfolio |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 44 smoke and regression tests |
+| `tests/` | 46 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -84,7 +85,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 44 tests pass (run 2026-12-28). The other docs still say 11.
+- All 46 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -394,6 +395,15 @@ of the T-bill rate**. 2000-2006 had not been used by any earlier experiment.
 - Sharpe ratios earlier in this file do **not** subtract the T-bill rate, so they
   are higher than these, most of all for 2023-2026.
 - The ETF list was chosen today, and few funds existed in 2000 (28 of 105).
+
+## Paper trading
+
+`scripts/paper_trade.py log` records the trend-filter and benchmark holdings in
+`paper_trading/log.jsonl`; `score` compares them on days after each record.
+Run `log` about once a month and commit the file, so the dates can be checked.
+Holdings stay fixed between records, and no orders are placed. First record:
+2026-12-29. The difference is mainly in drawdowns, so expect to need a falling
+market, and probably years, before the two can be told apart.
 
 ## Suggested reading order
 
