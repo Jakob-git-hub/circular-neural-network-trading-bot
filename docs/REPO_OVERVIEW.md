@@ -38,7 +38,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/paper_trade.py` | Forward log of the trend-filter portfolio |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 46 smoke and regression tests |
+| `tests/` | 47 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -85,7 +85,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 46 tests pass (run 2026-12-28). The other docs still say 11.
+- All 47 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -395,6 +395,15 @@ of the T-bill rate**. 2000-2006 had not been used by any earlier experiment.
 - Sharpe ratios earlier in this file do **not** subtract the T-bill rate, so they
   are higher than these, most of all for 2023-2026.
 - The ETF list was chosen today, and few funds existed in 2000 (28 of 105).
+
+## Attempted improvements to the best ranking model (2026-12-29)
+
+Tried on 2013-2019 only, against the decision-tree ranker (Sharpe 0.65 after
+5 bp): volatility-adjusted targets (`--target risk`, 0.13), several horizons at
+once (`--target multi`, 0.29 trees, 0.32 circular, 0.02 ridge) and averaging
+models (trees + circular 0.65, adding ridge 0.63, multi-horizon averages
+0.29-0.35). **Nothing improved on it**, so the model is unchanged and no further
+ETFs were spent on testing.
 
 ## Paper trading
 

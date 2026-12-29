@@ -66,10 +66,23 @@ def make_features(close, volume, markets, macro, kind):
     return np.stack(layers, axis=2).astype(np.float32)
 
 
-def make_targets(close, task):
+# how far ahead each kind of target looks, in days
+TARGET_DAYS = {"return": (HOLD_TARGET,), "risk": (HOLD_TARGET,), "multi": (5, 20, 60)}
+
+
+def make_targets(close, task, target="return"):
+    """``risk`` ranks return per unit of volatility; ``multi`` averages that
+    over several horizons. Both affect the cs task only."""
     vol = ind.ex_ante_vol(close)
     ahead = close.shift(-HOLD_TARGET) / close - 1.0
-    y = zscore(ahead) if task == "cs" else (ahead / (vol * np.sqrt(HOLD_TARGET))).clip(-5, 5)
+    if task == "ts":
+        y = (ahead / (vol * np.sqrt(HOLD_TARGET))).clip(-5, 5)
+    elif target == "return":
+        y = zscore(ahead)
+    else:
+        parts = [zscore((close.shift(-h) / close - 1.0) / (vol * np.sqrt(h)))
+                 for h in TARGET_DAYS[target]]
+        y = sum(parts) / len(parts)
     next_day = close.shift(-1) / close - 1.0
     return (y.to_numpy().astype(np.float32), next_day.to_numpy().astype(np.float32),
             vol.to_numpy().astype(np.float32))
@@ -161,7 +174,8 @@ def fit_predict(model, loss, task, X, y, next_day, vol, train_end, test, seed,
         return forward(T[0][test]).numpy()
 
 
-def walk_forward(model, loss, task, X, y, next_day, vol, dates, first_year, last_year, seed):
+def walk_forward(model, loss, task, X, y, next_day, vol, dates, first_year, last_year, seed,
+                 gap=HOLD_TARGET):
     """Refit every two years on all earlier days; return (scores, first test row)."""
     scores, first = [], None
     stop = min(dates.searchsorted(pd.Timestamp(last_year + 1, 1, 1)), len(dates) - 1)
@@ -169,7 +183,7 @@ def walk_forward(model, loss, task, X, y, next_day, vol, dates, first_year, last
         start = dates.searchsorted(pd.Timestamp(year, 1, 1))
         end = min(dates.searchsorted(pd.Timestamp(year + 2, 1, 1)), stop)
         first = start if first is None else first
-        train_end = start - HOLD_TARGET   # targets must not reach the test days
+        train_end = start - gap   # targets must not reach the test days
         train = X[252:train_end].reshape(-1, X.shape[2])
         mu, sd = np.nanmean(train, 0), np.nanstd(train, 0) + 1e-8
         Z = np.nan_to_num(np.clip((X[:end] - mu) / sd, -5, 5)).astype(np.float32)
@@ -185,6 +199,7 @@ def main() -> None:
     ap.add_argument("--task", choices=["cs", "ts"], required=True)
     ap.add_argument("--model", choices=["ridge", "trees", "mlp", "circular"], required=True)
     ap.add_argument("--loss", choices=["mse", "rank", "sharpe"], default="mse")
+    ap.add_argument("--target", choices=list(TARGET_DAYS), default="return")
     ap.add_argument("--features", choices=["research", "previous"], default="research")
     ap.add_argument("--train-universe", nargs="+", default=["core"])
     ap.add_argument("--eval-universe", default="core")
@@ -196,14 +211,15 @@ def main() -> None:
     universes = list(dict.fromkeys(args.train_universe + [args.eval_universe]))
     close, volume, markets, macro = load_panel(args.folder, universes)
     X = make_features(close, volume, markets, macro, args.features)
-    y, next_day, vol = make_targets(close, args.task)
+    y, next_day, vol = make_targets(close, args.task, args.target)
     keep = pd.read_csv(Path(args.folder) / f"{args.eval_universe}.csv")["ticker"].unique()
     columns = np.flatnonzero(close.columns.isin(keep))
     seeds = args.seeds[:1] if args.model == "ridge" else args.seeds
     scores = []
     for seed in seeds:
         s, first = walk_forward(args.model, args.loss, args.task, X, y, next_day, vol,
-                                close.index, *args.years, seed)
+                                close.index, *args.years, seed,
+                                gap=max(TARGET_DAYS[args.target]))
         scores.append(s[:, columns])
     n = len(scores[0])
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

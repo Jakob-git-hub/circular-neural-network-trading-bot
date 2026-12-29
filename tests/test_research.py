@@ -45,3 +45,17 @@ def test_weights_and_objectives():
         value.backward()
         assert torch.isfinite(value) and scores.grad.abs().sum() > 0
         scores.grad = None
+
+
+def test_targets_look_no_further_than_their_horizon():
+    from scripts.research_strategy import TARGET_DAYS
+
+    close = _panel()[0]
+    later = close.copy()
+    later.iloc[500:] *= np.random.default_rng(2).uniform(0.5, 2.0, later.iloc[500:].shape)
+    for target, days in TARGET_DAYS.items():
+        a = make_targets(close, "cs", target)[0]
+        b = make_targets(later, "cs", target)[0]
+        cut = 500 - max(days)
+        np.testing.assert_array_equal(a[:cut], b[:cut])
+        assert not np.allclose(a[cut + 1:500], b[cut + 1:500])
