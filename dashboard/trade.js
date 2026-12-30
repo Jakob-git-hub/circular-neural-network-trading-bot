@@ -46,7 +46,7 @@ box.innerHTML = `
   <button class="main" id="preview">Preview trades</button>
   <div id="decision"></div>
   <div id="auto" class="sub"></div><div id="automsg"></div>
-  <details class="sub"><summary>Add a model</summary><p>A model is one Python file whose <code>predict(data)</code> returns a number per symbol. This makes one from the template and selects it.</p>
+  <details class="sub"><summary>Add a model</summary><p>A model is one Python file whose <code>predict(data)</code> returns a prediction per symbol: up or down, a chance of rising, an expected return, a score or ready positions. The dashboard decides the trades. This makes one from the template and selects it.</p>
   <form id="add" class="row"><input id="newname" maxlength="50" placeholder="Name, such as My transformer" aria-label="Model name"><button>Create file</button></form><div id="addmsg"></div></details></div>
 <div class="card" id="equitycard" hidden><div class="row"><h2 class="grow">Account value</h2><select id="span" aria-label="Period"><option value="1M">1 month</option><option value="3M">3 months</option><option value="1A">1 year</option></select></div><div class="tip" id="tipE"></div><div id="equity"></div></div>
 <div class="card" id="held"><div class="row"><h2 class="grow">Positions</h2><button id="flat">Close all…</button></div><div id="positions"></div></div>
@@ -135,29 +135,46 @@ async function equity() {
   lines($("#equity"), $("#tipE"), [{name: "Account value", color: "var(--s1)", points}], {fmt: v => money(v)});
 }
 
+// Kinds of prediction: what the model says, how one is shown, and which rules apply to it.
+const signed = (v, d) => (v > 0 ? "+" : "") + pct(v, d);
+const KINDS = {
+  up_down: {says: "Predicts up or down", head: "Predicts", show: v => v > 0 ? "↑ up" : "↓ down", rules: ["falls"]},
+  probability: {says: "Predicts the chance of rising", head: "Chance of rising", show: v => pct(v, 1), rules: ["falls", "buy_above", "short_below"], percent: true},
+  expected_return: {says: "Predicts the return", head: "Expected return", show: v => signed(v, 2), rules: ["falls", "buy_above", "short_below"], percent: true},
+  scores: {says: "Predicts a score, higher is better", head: "Score", show: v => minus(String(+v.toPrecision(3))), rules: ["style", "count", "buy_above", "short_below"]},
+  weights: {says: "Decides the positions itself", head: "", show: v => pct(v, 1), rules: []}};
 const FIELDS = [
   ["style", "Pick trades by", [["long_only", "Buy the best"], ["long_short", "Buy the best, short the worst"], ["proportional", "All, sized by score"]]],
-  ["count", "How many to buy (and short)", {min: 1, max: 500, step: 1}], ["buy_above", "Buy only if score is above", {step: "any"}],
-  ["short_below", "Short only if score is below", {step: "any"}], ["budget", "Budget in dollars", {min: 100, step: 100}],
+  ["count", "How many to buy (and short)", {min: 1, max: 500, step: 1}],
+  ["falls", "When it expects a fall", [["short", "Sell short"], ["cash", "Stay in cash"]]],
+  ["buy_above", {probability: "Buy above, % chance", expected_return: "Buy above, % return", scores: "Buy only if score is above"}, {step: "any"}],
+  ["short_below", {probability: "Short below, % chance", expected_return: "Short below, % return", scores: "Short only if score is below"}, {step: "any"}],
+  ["budget", "Budget in dollars", {min: 100, step: 100}],
   ["max_weight", "Largest position, % of budget", {min: 1, max: 100, step: 1}], ["when", "Send orders", [["now", "Right away"], ["close", "In the closing auction"]]]];
+const inPercent = (key, m) => key === "max_weight" || (KINDS[m.output].percent && (key === "buy_above" || key === "short_below"));
 function form() {
   const m = models.find(x => x.id === pick); if (!m) return;
   localStorage.setItem("model", pick);
-  $("#about").innerHTML = m.error ? note(`${m.file}: ${m.error}`, "bad") : `${esc(m.description)} ${m.symbols.length} symbols, <code>${esc(m.file)}</code>${m.test ? ` · ${m.test.passed ? "✓ passed" : "✕ did not pass"} the model test on ${when(m.test.tested_on)}` : ""}`;
+  $("#about").innerHTML = m.error ? note(`${m.file}: ${m.error}`, "bad") : `${esc(m.description)} ${KINDS[m.output].says}. ${m.symbols.length} symbols, <code>${esc(m.file)}</code>${m.test ? ` · ${m.test.passed ? "✓ passed" : "✕ did not pass"} the model test on ${when(m.test.tested_on)}` : ""}`;
+  if (m.error) m.output = "weights";           // its rules cannot be used until it is fixed
   $("#rules").innerHTML = FIELDS.map(([key, label, kind]) => {
-    const value = key === "max_weight" ? +(m.rules[key] * 100).toFixed(4) : m.rules[key];
-    return `<label data-field="${key}"><span>${label}</span>` + (Array.isArray(kind) ? `<select name="${key}">${kind.map(([v, t]) => `<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`).join("")}</select>`
+    const value = inPercent(key, m) ? +(m.rules[key] * 100).toFixed(4) : m.rules[key], text = typeof label === "string" ? label : label[m.output] || "";
+    return `<label data-field="${key}"><span>${text}</span>` + (Array.isArray(kind) ? `<select name="${key}">${kind.map(([v, t]) => `<option value="${v}" ${v === value ? "selected" : ""}>${t}</option>`).join("")}</select>`
       : `<input name="${key}" type="number" value="${value}" ${Object.entries(kind).map(([a, b]) => `${a}="${b}"`).join(" ")}>`) + "</label>";
   }).join("");
   // form.style is the CSS object, so the field is read through elements
-  const reveal = () => { const s = $("#rules").elements.style.value, w = m.output === "weights", hide = {style: w, count: w || s === "proportional", buy_above: w || s === "proportional", short_below: w || s !== "long_short"};
+  const reveal = () => { const e = $("#rules").elements, style = e.style.value, cash = e.falls.value === "cash", scores = m.output === "scores", uses = KINDS[m.output].rules;
+    const hide = {style: !uses.includes("style"), falls: !uses.includes("falls"), count: !scores || style === "proportional",
+      buy_above: !uses.includes("buy_above") || (scores && style === "proportional"), short_below: !uses.includes("short_below") || (scores ? style !== "long_short" : cash)};
     box.querySelectorAll("[data-field]").forEach(l => l.hidden = !!hide[l.dataset.field]); };
-  $("#rules").elements.style.onchange = reveal; reveal(); summary();
+  $("#rules").elements.style.onchange = $("#rules").elements.falls.onchange = reveal; reveal(); summary();
 }
 // the closed row still says what applies, so nothing is hidden before sending
 function summary() {
-  const m = models.find(x => x.id === pick), v = n => $("#rules").elements[n].value;
-  $("#rulesum").textContent = `Rules: ${money(+v("budget"))} budget, at most ${v("max_weight")}% in one symbol, ` + (m.output === "weights" ? "" : v("style") === "proportional" ? "all sized by score, " : v("style") === "long_only" ? `buy the best ${v("count")}, ` : `buy the best ${v("count")} and short the worst ${v("count")}, `) + (v("when") === "close" ? "in the closing auction" : "right away");
+  const m = models.find(x => x.id === pick), v = n => $("#rules").elements[n].value, falls = v("falls") === "cash" ? "hold cash instead of shorting" : "sell short what should fall";
+  const how = {weights: "", up_down: `buy every "up" in equal parts, ${falls}, `, probability: `buy above ${v("buy_above")}%, larger when surer, ${falls}, `, expected_return: `buy above ${v("buy_above")}%, larger for more return, ${falls}, `,
+    scores: v("style") === "proportional" ? "all sized by score, " : v("style") === "long_only" ? `buy the best ${v("count")}, ` : `buy the best ${v("count")} and short the worst ${v("count")}, `}[m.output];
+  $("#rulesum").textContent = `Rules: ${how}${money(+v("budget"))} budget, at most ${v("max_weight")}% in one symbol, ` + (v("when") === "close" ? "in the closing auction" : "right away");
 }
 async function loadModels(select) {
   models = (await get("/api/trade/models")).models;
@@ -170,7 +187,7 @@ async function loadModels(select) {
 }
 async function saveRules() {
   const m = models.find(x => x.id === pick), rules = Object.fromEntries([...$("#rules").elements].map(e => [e.name, e.value]));
-  rules.max_weight = rules.max_weight / 100;
+  for (const key in rules) if (inPercent(key, m)) rules[key] = +(rules[key] / 100).toFixed(8);
   m.rules = (await post("rules", {model: pick, rules})).rules;
 }
 function bar(v, most) {
@@ -180,7 +197,7 @@ function bar(v, most) {
 function showDecision(where) {
   const d = decision, moves = d.rows.filter(r => r.target !== r.held || r.weight || r.note), most = Math.max(...d.rows.map(r => Math.abs(r.weight)), 0);
   const longs = d.rows.filter(r => r.weight > 0).length, shorts = d.rows.filter(r => r.weight < 0).length;
-  const total = d.orders.reduce((a, o) => a + (o.value || 0), 0), scores = d.output === "scores", n = d.orders.length, noted = moves.some(r => r.note);
+  const total = d.orders.reduce((a, o) => a + (o.value || 0), 0), kind = KINDS[d.output], predicts = d.output !== "weights", n = d.orders.length, noted = moves.some(r => r.note);
   const act = r => { const c = r.target - r.held; if (!c) return r.held ? "keep " + shares(r.held) : "–";
     if (r.held * r.target < 0) return `${c > 0 ? "buy" : "sell"} ${shares(Math.abs(c))} in two orders`;
     return (c > 0 ? r.held < 0 ? "buy back " : "buy " : r.held > 0 ? "sell " : "short ") + shares(Math.abs(c)); };
@@ -188,9 +205,9 @@ function showDecision(where) {
     : `<p><b>No trades needed.</b> Your positions already match.</p>`;
   h += d.notes.map(x => note(x)).join("");
   if (moves.length) h += (longs + shorts ? `<p class="mute">${count(longs, "symbol")} to hold (blue)${shorts ? `, ${shorts} to sell short (orange)` : ""}.</p>` : "")
-    + table(["Symbol", "Order", ...(scores ? ["Score"] : []), "Of budget", "", "Price", ...(noted ? [""] : [])],
-    moves.sort((a, b) => b.weight - a.weight).map(r => [esc(r.symbol), act(r), ...(scores ? [r.value == null ? "–" : minus(String(+r.value.toPrecision(3)))] : []), pct(r.weight, 1), bar(r.weight, most), money(r.price, 2), ...(noted ? [`<span class="mute">${esc(r.note)}</span>`] : [])]));
-  if (scores && d.scores.length) h += `<details><summary>All ${d.scores.length} scores</summary>${table(["Symbol", "Score"], d.scores.map(([s, v]) => [esc(s), +v.toPrecision(4)]))}</details>`;
+    + table(["Symbol", "Order", ...(predicts ? [kind.head] : []), "Of budget", "", "Price", ...(noted ? [""] : [])],
+    moves.sort((a, b) => b.weight - a.weight).map(r => [esc(r.symbol), act(r), ...(predicts ? [r.value == null ? "–" : kind.show(r.value)] : []), pct(r.weight, 1), bar(r.weight, most), money(r.price, 2), ...(noted ? [`<span class="mute">${esc(r.note)}</span>`] : [])]));
+  if (predicts && d.scores.length) h += `<details><summary>All ${count(d.scores.length, "prediction")}</summary>${table(["Symbol", kind.head], d.scores.map(([s, v]) => [esc(s), kind.show(v)]))}</details>`;
   if (d.printed.trim()) h += `<details><summary>What the model printed</summary><pre>${esc(d.printed)}</pre></details>`;
   $(where).innerHTML = h;
   again(true);

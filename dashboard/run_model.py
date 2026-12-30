@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import math
 import sys
 import traceback
 from pathlib import Path
@@ -12,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from dashboard.models import ROOT
+from dashboard.positions import read
 from dashboard.prices import FIELDS, PriceStore
 
 
@@ -45,22 +45,14 @@ class Data:
         return pd.concat([self.close, self.price.to_frame(self.session).T])
 
 
-def check(values, symbols: list[str]) -> dict[str, float]:
-    if isinstance(values, dict):
-        values = pd.Series(values, dtype=float)
-    if not isinstance(values, pd.Series):
-        raise TypeError("predict must return a pandas Series or a dict of symbol: number, "
-                        f"not {type(values).__name__}")
-    values = values.astype(float).dropna()
-    if not values.index.is_unique:
-        raise ValueError("predict returned the same symbol twice")
+def check(values, symbols: list[str], output: str = "scores") -> dict[str, float]:
+    """The predictions as numbers, without the missing ones."""
+    values = read(values, output).dropna()
     unknown = sorted(set(map(str, values.index)) - set(symbols))
     if unknown:
         raise ValueError(f"predict returned symbols that are not in SYMBOLS: {', '.join(unknown[:5])}")
     if values.empty:
-        raise ValueError("predict returned no numbers (every value is missing)")
-    if not all(math.isfinite(v) for v in values):
-        raise ValueError("predict returned an infinite number")
+        raise ValueError("predict returned no predictions (every value is missing)")
     return {str(k): float(v) for k, v in values.items()}
 
 
@@ -73,7 +65,10 @@ def main() -> None:
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module          # so that a trained model can be pickled
         spec.loader.exec_module(module)
-        result = {"values": check(module.predict(Data(job)), job["symbols"])}
+        answered = module.predict(Data(job))
+        # a notebook model answers with weights and attaches the predictions behind them
+        result = {"values": check(answered, job["symbols"], job["output"]),
+                  "prediction": getattr(answered, "attrs", {}).get("prediction")}
     except Exception as error:
         lines = [f for f in traceback.extract_tb(error.__traceback__) if f.filename == str(path)]
         where = f" ({path.name}, line {lines[-1].lineno})" if lines else ""

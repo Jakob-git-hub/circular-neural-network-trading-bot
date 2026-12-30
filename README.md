@@ -19,8 +19,9 @@ python -m dashboard.app
 ```
 
 Paste your Alpaca **paper** key and secret once. To trade a model, put one Python
-file with a `predict(data)` function in `trading_models/` (copy `_template.py`),
-pick it in the Trade tab, preview the orders and send them.
+file with a `predict(data)` function in `trading_models/` (copy `_template.py`).
+It only has to predict, for example up or down; the built-in trader decides the
+trades. Then pick it in the Trade tab, preview the orders and send them.
 
 ## Test lab
 
