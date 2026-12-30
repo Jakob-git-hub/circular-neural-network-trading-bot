@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -34,9 +36,16 @@ def get_json(url: str) -> dict:
         raise ValueError(f"refusing to send keys to {url!r}")
     headers = {"User-Agent": "research-client"}
     headers.update({h: os.environ[v] for h, v in HEADERS.items() if os.environ.get(v)})
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
-                                timeout=60) as response:
-        return json.load(response)
+    for attempt in range(8):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+                                        timeout=60) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code != 429 or attempt == 7:        # 429: 200 requests a minute
+                raise
+            time.sleep(10)
+    raise RuntimeError("unreachable")
 
 
 def half_spread_bp(quotes: list[dict]) -> float:
