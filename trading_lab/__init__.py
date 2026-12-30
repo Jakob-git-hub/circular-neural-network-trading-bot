@@ -13,7 +13,11 @@
     ``last()``, ``windows(rows)``, ``y``, ``names`` and ``daily_corr(scores)``;
   * an object with ``predict(data)`` returning a Series of ticker to score, and
     optionally ``fit(data)``. ``data`` ends at 15:30 on the day of the decision.
-Higher scores are bought, lower ones sold. For rolling-window TensorFlow datasets
+A model may say what kind of prediction it makes with a class attribute ``output``:
+"scores" (the default: higher ones are bought, lower ones sold), "up_down",
+"probability", "expected_return" or "weights", and change the rules with
+``settings``. The built-in trader, dashboard/positions.py, turns every kind into
+positions, here and in paper trading. For rolling-window TensorFlow datasets
 see trading_lab/tf_data.py.
 
 The standard test, the same for every model:
@@ -51,6 +55,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
+from dashboard.positions import positions, read, settings_for
+
 from . import data as store
 from .models import SEQ, STANDARD, adapt, is_rule
 from .tf_data import latest_windows, part_dataset, rolling_dataset, rolling_windows
@@ -58,6 +64,15 @@ from .tf_data import latest_windows, part_dataset, rolling_dataset, rolling_wind
 FOLDS = (2019, 2021, 2023, 2025)
 SEEDS = (0, 1, 2)
 RESULTS = store.ROOT / "model_tests" / "results.jsonl"
+
+
+def trader_rules(model) -> tuple[str, dict]:
+    """The kind of prediction a model makes and the full settings for trading it."""
+    output, settings = getattr(model, "output", "scores"), getattr(model, "settings", None)
+    if not is_rule(model):                    # a network's layers may use these names
+        output = output if isinstance(output, str) else "scores"
+        settings = settings if isinstance(settings, dict) else None
+    return output, settings_for(output, settings)
 
 
 class Part:
@@ -187,20 +202,37 @@ class Lab:
     def check(self, model, fold=FOLDS[0]) -> float:
         """Learn up to 2017 and score 2018: the average daily correlation between
         scores and outcomes (good models here reach only a few hundredths). A model
-        with ``predict(data)`` is fitted once, at the start of 2018."""
+        with ``predict(data)`` is fitted once, at the start of 2018. Outcomes are
+        relative to the other ETFs, so calling everything "up" scores nothing."""
+        output, _ = trader_rules(model)
         if is_rule(model):
-            stop = Part(self.x, self.y, self.split(fold)[1], self.names)
             total = self._run_rule(model, fold - 1, fold - 1)
-            scores = total[stop.pairs[:, 0], stop.pairs[:, 1]]
-            score = stop.daily_corr(np.where(np.isfinite(scores), scores, np.nanmean(scores)))
+            pairs = self.split(fold)[1]
+            pairs = pairs[np.isfinite(total[pairs[:, 0], pairs[:, 1]])]
+            if not len(pairs):
+                raise ValueError("the model made no predictions")
+            called = total[pairs[:, 0], pairs[:, 1]]
+            score = Part(self.x, self.y, pairs, self.names).daily_corr(called)
+            if output in ("up_down", "probability"):
+                self._show_hits(pairs, called - (0.5 if output == "probability" else 0))
         else:
             score = _train(model, self.folder, fold, 0, "check", "check")
         print(f"daily correlation in {fold - 1}: {score:+.4f}")
         return score
 
+    def _show_hits(self, pairs, called) -> None:
+        close = self.data["close"][self.tickers[:self.n_etf]].to_numpy()
+        after = close[pairs[:, 0] + 1, pairs[:, 1]] / close[pairs[:, 0], pairs[:, 1]] - 1
+        use = np.isfinite(after) & (after != 0) & (called != 0)
+        if use.any():
+            right, rose = (called[use] > 0) == (after[use] > 0), after[use] > 0
+            print(f"right up/down calls: {right.mean():.1%} "
+                  f"(always saying up: {rose.mean():.1%}), {use.sum():,} calls")
+
     def test(self, model, name, kind=None, notes=None, progress=None, workers=1, save=True,
              show=True) -> dict:
         """The standard test. ``workers`` trains that many folds at the same time."""
+        output, settings = trader_rules(model)
         self._spreads()                                 # before hours of training, not after
         if is_rule(model):
             total = self._run_rule(model, progress=progress)
@@ -211,11 +243,17 @@ class Lab:
             total = np.zeros((len(self.dates), self.n_etf))
             runs = Parallel(n_jobs=workers, return_as="generator_unordered")(
                 delayed(_train)(model, self.folder, f, s, None, name) for f, s in jobs)
+            tested = np.zeros(total.shape, bool)
             for done, (pairs, scores) in enumerate(runs, 1):
+                scores = read(pd.Series(scores), output).to_numpy()
                 total[pairs[:, 0], pairs[:, 1]] += scores / len(SEEDS)
+                tested[pairs[:, 0], pairs[:, 1]] = True
                 if progress:
                     progress(done, len(jobs))
-        line = self.score(total, name, kind, notes)
+            total[~tested] = np.nan
+            if output == "up_down":                       # what most of the seeds say
+                total = np.where(total == 0, np.nan, np.sign(total))
+        line = self.score(total, name, kind, notes, output, settings)
         if show:
             self.show(line)
         if save:
@@ -238,7 +276,7 @@ class Lab:
                                close_now=pd.concat([done["close"], price.to_frame(self.dates[day]).T]))
 
     def _run_rule(self, model, first=FOLDS[0], final=FOLDS[-1] + 1, progress=None) -> np.ndarray:
-        etfs = self.tickers[:self.n_etf]
+        etfs, (output, _) = self.tickers[:self.n_etf], trader_rules(model)
         total = np.full((len(self.dates), self.n_etf), np.nan)
         days = np.flatnonzero((self.dates.year >= first) & (self.dates.year <= final)
                               & self.valid[:, :self.n_etf].any(axis=1))
@@ -249,15 +287,16 @@ class Lab:
             if fold != fitted and hasattr(model, "fit"):
                 model.fit(view)
             fitted = fold
-            total[day] = pd.Series(model.predict(view), dtype=float).reindex(etfs).to_numpy()
+            total[day] = read(model.predict(view), output, etfs).to_numpy()
             if progress:
                 progress(done, len(days))
         return total
 
     # -------------------------------------------------------------- scoring
 
-    def score(self, scores: np.ndarray, name, kind=None, notes=None) -> dict:
-        """Turn scores (days, ETFs) into trades and compare them after costs."""
+    def score(self, predictions: np.ndarray, name, kind=None, notes=None, output="scores",
+              settings=None) -> dict:
+        """Let the built-in trader act on predictions (days, ETFs), compare after costs."""
         from alpaca_reversal import spread_cost
         from fast_executable import reversal_book
         from research_portfolio import sharpe_difference
@@ -272,16 +311,16 @@ class Lab:
         # a day without a trade (early close) is part of the next day's return
         daily = (close.loc[days] / close.loc[days].shift(1) - 1).fillna(daily)
 
-        def outcome(low_is_bought):
-            w = reversal_book(low_is_bought.loc[days], mask.loc[days])
+        def outcome(w):
             held = w.shift(1).fillna(0.0)
             gross, traded = (held * daily).sum(axis=1), held.diff().abs().sum(axis=1)
             return tuple(s.iloc[1:] for s in (gross - spread_cost(w, spreads), gross, traded))
 
-        net, gross, traded = outcome(-pd.DataFrame(scores, close.index, etfs))
+        net, gross, traded = outcome(self._weights(predictions, days, mask, output, settings))
         if not net.std() > 0:
-            raise ValueError("the model never traded: its scores are all missing or all equal")
-        base, _, base_traded = outcome(move)
+            raise ValueError("the model never traded: its predictions are all missing, all equal "
+                             "or too small to trade on")
+        base, _, base_traded = outcome(reversal_book(move.loc[days], mask.loc[days]))
         spy = daily["SPY"].iloc[1:]
         low, high = map(float, sharpe_difference(net.to_numpy(), base.to_numpy()))
         now = dt.datetime.now()
@@ -291,7 +330,8 @@ class Lab:
         wealth = (1 + net).cumprod().iloc[::7]
         return {
             "id": f"{re.sub('[^a-z0-9]+', '-', name.lower()).strip('-')}-{now:%Y%m%d-%H%M%S}",
-            "name": name, "kind": kind, "tested_on": f"{now:%Y-%m-%d}", "passed": low > 0,
+            "name": name, "kind": kind, "output": output,
+            "settings": settings_for(output, settings), "tested_on": f"{now:%Y-%m-%d}", "passed": low > 0,
             "reason": "Passes if the 95% interval of its Sharpe ratio minus the daily "
                       "reversal's, after costs, is above zero",
             "period": [f"{net.index[0]:%Y-%m-%d}", f"{net.index[-1]:%Y-%m-%d}"],
@@ -302,6 +342,16 @@ class Lab:
             "growth": [[f"{d:%Y-%m-%d}", round(float(v), 4)] for d, v in wealth.items()],
             "model_file": None, "notes": f"{notes} {about}" if notes else about,
         }
+
+    def _weights(self, predictions, days, mask, output, settings) -> pd.DataFrame:
+        """The built-in trader's positions among each day's tradable ETFs."""
+        etfs = np.array(self.tickers[:self.n_etf])
+        table = np.zeros((len(days), len(etfs)))
+        for i, day in enumerate(self.dates.get_indexer(days)):
+            held = np.flatnonzero(mask.iloc[day].to_numpy())
+            today = pd.Series(predictions[day, held], etfs[held])
+            table[i, held] = positions(today, output, etfs[held], settings).to_numpy()
+        return pd.DataFrame(table, days, etfs)
 
     @staticmethod
     def show(line: dict) -> None:
