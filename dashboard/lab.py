@@ -75,6 +75,9 @@ def export(notebook: str, symbols: list[str], folder: Path = NOTEBOOKS,
     """Write trading_models/<notebook>.py from the notebook's model cell. Returns the id."""
     path = find(notebook, folder)
     slug, source = path.stem, model_cell(path)
+    trains = any(isinstance(n, ast.FunctionDef) and n.name == "fit"
+                 for c in ast.parse(source).body if isinstance(c, ast.ClassDef) and c.name == "Model"
+                 for n in c.body)
     out = target / f"{slug}.py"
     if out.exists() and not out.read_text(encoding="utf-8").startswith(EXPORTED):
         raise LabError(f"trading_models/{out.name} exists and was not made from a notebook, "
@@ -88,7 +91,8 @@ def export(notebook: str, symbols: list[str], folder: Path = NOTEBOOKS,
         'OUTPUT = "weights"\n'
         'DEFAULTS = {"when": "close", "budget": 50000, "max_weight": 0.5}\n'
         f"SYMBOLS = {json.dumps(' '.join(symbols))}\n"
-        f"INTRADAY = {'intraday' in source}\n\n"            # takes some 20 seconds, so only if used
+        f"INTRADAY = {'intraday' in source}\n"            # takes some 20 seconds, so only if used
+        f"TRAINS = {trains}\n\n"
         f"{source.rstrip()}\n\n\n"
         "def predict(data):\n    return live(Model, data, __file__)\n", encoding="utf-8")
     problem = models.read(out, ["SPY"])["error"]

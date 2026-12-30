@@ -20,6 +20,7 @@ from dashboard.positions import OUTPUTS
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "trading_models"
 TIMEOUT = 300
+TRAIN_TIMEOUT = 3600                             # a run that may have to train first
 
 
 class ModelError(Exception):
@@ -30,7 +31,7 @@ def read(path: Path, standard: list[str]) -> dict:
     """What a model file says about itself, without running it."""
     info = {"id": path.stem, "file": path.name, "name": path.stem.replace("_", " ").capitalize(),
             "description": "", "output": "scores", "symbols": list(standard), "defaults": {},
-            "intraday": False,
+            "intraday": False, "trains": False,
             "error": None}
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -39,7 +40,7 @@ def read(path: Path, standard: list[str]) -> dict:
             if not (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)):
                 continue
             key = node.targets[0].id
-            if key in ("NAME", "DESCRIPTION", "OUTPUT", "SYMBOLS", "DEFAULTS", "INTRADAY"):
+            if key in ("NAME", "DESCRIPTION", "OUTPUT", "SYMBOLS", "DEFAULTS", "INTRADAY", "TRAINS"):
                 try:
                     info[key.lower()] = ast.literal_eval(node.value)
                 except ValueError:
@@ -91,10 +92,11 @@ def create(name: str, folder: Path = FOLDER) -> str:
 
 
 def run(model: dict, database: Path, session: str, now: str, prices: dict[str, float],
-        folder: Path = FOLDER, timeout: int = TIMEOUT, intraday: dict | None = None) -> tuple[dict, str]:
+        folder: Path = FOLDER, timeout: int | None = None, intraday: dict | None = None) -> tuple[dict, str]:
     """({"values": number per symbol, "prediction": see run_model}, what the model printed)."""
     if model["error"]:
         raise ModelError(model["error"])
+    timeout = timeout or (TRAIN_TIMEOUT if model["trains"] else TIMEOUT)
     with tempfile.TemporaryDirectory() as tmp:
         job, answer = Path(tmp) / "job.json", Path(tmp) / "answer.json"
         job.write_text(json.dumps({
