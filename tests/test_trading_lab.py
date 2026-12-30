@@ -148,6 +148,14 @@ def test_sklearn_network_and_custom_models_run(lab):
     assert set(line["stats"]) == {"sharpe", "annual", "drawdown", "turnover"}
 
 
+def test_missing_costs_are_measured_once(lab, monkeypatch, tmp_path):
+    text, calls = store.SPREADS.read_text(), []
+    monkeypatch.setattr(store, "SPREADS", tmp_path / "new.csv")
+    monkeypatch.setattr(store, "measure_spreads",
+                        lambda folder, path: (calls.append(folder), path.write_text(text)))
+    assert len(lab._spreads()) == len(lab._spreads()) == 11 and calls == [lab.folder]
+
+
 def test_early_closes():
     days = [dt.date(2024, 7, 3), dt.date(2024, 11, 29), dt.date(2024, 12, 24), dt.date(2018, 11, 23)]
     assert all(map(store.early_close, days))

@@ -166,6 +166,12 @@ class Lab:
     def split(self, fold):
         return split(self.y, self.valid, self.dates, self.n_etf, fold)
 
+    def _spreads(self) -> pd.DataFrame:
+        if not store.SPREADS.exists():
+            print("Measuring trading costs once (about 10 minutes).", flush=True)
+            store.measure_spreads(self.folder, store.SPREADS)
+        return pd.read_csv(store.SPREADS)
+
     # -------------------------------------------------------------- running
 
     def check(self, model, fold=FOLDS[0]) -> float:
@@ -185,6 +191,7 @@ class Lab:
     def test(self, model, name, kind=None, notes=None, progress=None, workers=1, save=True,
              show=True) -> dict:
         """The standard test. ``workers`` trains that many folds at the same time."""
+        self._spreads()                                 # before hours of training, not after
         if is_rule(model):
             total = self._run_rule(model, progress=progress)
         else:
@@ -250,7 +257,7 @@ class Lab:
         move = self.data["p1530"][etfs] / close.shift(1) - 1
         mask = store.universe(self.data)[etfs] & self.valid[:, :self.n_etf] & move.notna()
         days = close.index[(mask.sum(axis=1) >= 20) & (close.index.year >= FOLDS[0])]
-        spreads = pd.read_csv(store.SPREADS)
+        spreads = self._spreads()
         daily = close.pct_change(fill_method=None).loc[days].fillna(0.0)
         # a day without a trade (early close) is part of the next day's return
         daily = (close.loc[days] / close.loc[days].shift(1) - 1).fillna(daily)
