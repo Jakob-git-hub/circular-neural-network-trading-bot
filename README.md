@@ -22,6 +22,23 @@ Paste your Alpaca **paper** key and secret once. To trade a model, put one Pytho
 file with a `predict(data)` function in `trading_models/` (copy `_template.py`),
 pick it in the Trade tab, preview the orders and send them.
 
+## Test lab
+
+Write a model; the data and the test are the same for every model and ready made.
+
+```python
+from trading_lab import Lab
+from trading_lab.models import gru
+
+lab = Lab()                     # downloads ten years of prices once
+lab.check(gru)                  # quick try, does not touch the test years
+lab.test(gru, name="My GRU")    # the full test; the result shows in the dashboard
+```
+
+`trading_lab/__init__.py` explains the kinds of model it takes, the test and the
+pass rule. It reads Alpaca keys from `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`.
+Every full test is added to `model_tests/results.jsonl`, whether it passes or not.
+
 ## Docs
 
 - `docs/ARCHITECTURE.md` — system design and semantics

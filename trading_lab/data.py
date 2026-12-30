@@ -87,7 +87,17 @@ def _afternoon(day: str, symbols, fetch=get_json) -> pd.DataFrame:
 
 
 def download(folder: Path = DEFAULT) -> None:
-    folder = Path(folder)
+    try:
+        _download(Path(folder))
+    except urllib.error.HTTPError as error:
+        if error.code not in (401, 403):
+            raise
+        raise SystemExit("Alpaca refused the keys. Check APCA_API_KEY_ID and "
+                         "APCA_API_SECRET_KEY (making a new key can switch off the old one), "
+                         "then run this again: finished months are kept.") from None
+
+
+def _download(folder: Path) -> None:
     (folder / "afternoon").mkdir(parents=True, exist_ok=True)
     for kind in ("all", "raw"):
         path = folder / f"daily_{kind}.csv"
