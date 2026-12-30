@@ -201,9 +201,12 @@ class Workspace:
     def _start(self) -> None:
         if importlib.util.find_spec("jupyterlab") is None:
             raise LabError("set up the lab first")
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
+        ip = os.environ.get("JUPYTER_IP", "127.0.0.1")           # both are set in the Docker image
+        port = int(os.environ.get("JUPYTER_PORT", 0))
+        if not port:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
         self._token, self._url = secrets.token_urlsafe(24), f"http://127.0.0.1:{port}"
         private = ROOT / "data" / "jupyter"              # not the person's own Jupyter settings
         private.mkdir(parents=True, exist_ok=True)
@@ -214,7 +217,7 @@ class Workspace:
             env["APCA_API_KEY_ID"], env["APCA_API_SECRET_KEY"] = pair
         log = (private / "log.txt").open("w")
         self._jupyter = subprocess.Popen(
-            [self.python, "-m", "jupyter", "lab", "--no-browser", "--ServerApp.ip=127.0.0.1",
+            [self.python, "-m", "jupyter", "lab", "--no-browser", f"--ServerApp.ip={ip}",
              f"--ServerApp.port={port}", "--ServerApp.port_retries=0",
              f"--ServerApp.root_dir={self.folder}"],
             cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import secrets
 import threading
@@ -152,7 +153,7 @@ def lab_post(space: lab.Workspace, path: str, body: dict):
 
 
 def serve(market, port: int, trader: Trader | None = None,
-          space: lab.Workspace | None = None) -> ThreadingHTTPServer:
+          space: lab.Workspace | None = None, host: str = "127.0.0.1") -> ThreadingHTTPServer:
     """``market`` is an engine.Market, a Backtests holder or None."""
     lock = Lock()
     backtests = market if isinstance(market, Backtests) else Backtests(market)
@@ -243,7 +244,7 @@ def serve(market, port: int, trader: Trader | None = None,
         def log_message(self, *args):
             pass
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return ThreadingHTTPServer((host, port), Handler)
 
 
 def main() -> None:
@@ -255,7 +256,8 @@ def main() -> None:
     trader = Trader(engine.DATA / "trading", list(engine.TICKERS) + engine.EXTRA)
     backtests = Backtests()
     try:
-        server = serve(backtests, args.port, trader, lab.Workspace(lambda: trader.keys, engine.LAB_ETFS))
+        server = serve(backtests, args.port, trader, lab.Workspace(lambda: trader.keys, engine.LAB_ETFS),
+                       os.environ.get("DASHBOARD_HOST", "127.0.0.1"))   # set in the Docker image
     except OSError:
         raise SystemExit(f"port {args.port} is in use: the dashboard may already be running at "
                          f"http://127.0.0.1:{args.port}")

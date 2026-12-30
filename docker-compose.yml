@@ -1,0 +1,15 @@
+# Start:  docker compose up --build     then open http://127.0.0.1:8050
+# Stop:   Ctrl+C
+services:
+  lab:
+    build: .
+    image: trading-lab
+    init: true
+    # so that files made in the container belong to you (1000 is the first WSL user)
+    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    ports:                      # this computer only, never the network
+      - "127.0.0.1:8050:8050"   # dashboard
+      - "127.0.0.1:8051:8051"   # JupyterLab, opened from the dashboard
+    volumes:
+      - .:/app
+    shm_size: 1gb               # PyTorch data loaders need more than the 64 MB default

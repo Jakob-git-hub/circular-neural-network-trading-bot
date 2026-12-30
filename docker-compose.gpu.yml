@@ -1,0 +1,15 @@
+# For an NVIDIA graphics card:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+services:
+  lab:
+    image: trading-lab-gpu
+    build:
+      args:
+        GPU: 1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
