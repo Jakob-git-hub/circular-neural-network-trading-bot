@@ -420,3 +420,12 @@ def test_export_never_replaces_a_hand_written_model(world):
     with pytest.raises(lab.LabError, match="left as it is"):
         notebook(world, None)
     assert path.read_text() == "mine = 1\n"
+
+
+def test_a_web_page_as_an_answer_is_not_shown_to_the_user():
+    page = b"<html> <head><title>401 Authorization Required</title></head></html>"
+    for status, words in ((401, "did not accept your key"), (403, "error 403")):
+        client = alpaca.Alpaca("PKTEST", "s", send=lambda *a: (status, page), wait=lambda s: None)
+        with pytest.raises(AlpacaError) as error:
+            client.latest_trades(["SPY"])
+        assert words in str(error.value) and "<" not in str(error.value)
