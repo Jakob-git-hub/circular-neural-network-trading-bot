@@ -82,7 +82,14 @@ class Alpaca:
         try:
             message = json.loads(raw).get("message") or str(status)
         except (ValueError, AttributeError):
-            message = raw.decode(errors="replace")[:200] or str(status)
+            text = raw.decode(errors="replace")
+            message = text[:200] or str(status)
+            if status == 401:               # the price service answers with a web page
+                message = ("it did not accept your key. If you made a new key, open Prices "
+                           "and connection below, disconnect Alpaca and paste the new one. "
+                           "Otherwise try again in a minute")
+            elif "<html" in text.lower():
+                message = f"its server answered with error {status}. Try again in a minute"
         raise AlpacaError(message, status)
 
     # ------------------------------------------------------------ paper account
