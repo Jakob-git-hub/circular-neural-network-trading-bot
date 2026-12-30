@@ -13,7 +13,8 @@
     ``last()``, ``windows(rows)``, ``y``, ``names`` and ``daily_corr(scores)``;
   * an object with ``predict(data)`` returning a Series of ticker to score, and
     optionally ``fit(data)``. ``data`` ends at 15:30 on the day of the decision.
-Higher scores are bought, lower ones sold.
+Higher scores are bought, lower ones sold. For rolling-window TensorFlow datasets
+see trading_lab/tf_data.py.
 
 The standard test, the same for every model:
 
@@ -52,6 +53,7 @@ import pandas as pd
 
 from . import data as store
 from .models import SEQ, STANDARD, adapt, is_rule
+from .tf_data import latest_windows, part_dataset, rolling_dataset, rolling_windows
 
 FOLDS = (2019, 2021, 2023, 2025)
 SEEDS = (0, 1, 2)
@@ -77,6 +79,10 @@ class Part:
         """Inputs of the last 20 days, oldest first, (samples, 20, inputs)."""
         p = self.pairs[rows]
         return self.x[p[:, 0][:, None] - np.arange(SEQ - 1, -1, -1), p[:, 1][:, None]]
+
+    def dataset(self, batch=512, shuffle=True):
+        """The windows and targets as a tf.data.Dataset; see trading_lab/tf_data.py."""
+        return part_dataset(self, batch, shuffle)
 
     def daily_corr(self, scores) -> float:
         """Mean over days of the correlation between scores and outcomes."""
@@ -165,6 +171,10 @@ class Lab:
 
     def split(self, fold):
         return split(self.y, self.valid, self.dates, self.n_etf, fold)
+
+    def parts(self, fold=FOLDS[0]) -> tuple[Part, Part]:
+        """The samples to learn from and to stop on, before the test years of ``fold``."""
+        return tuple(Part(self.x, self.y, p, self.names) for p in self.split(fold)[:2])
 
     def _spreads(self) -> pd.DataFrame:
         if not store.SPREADS.exists():

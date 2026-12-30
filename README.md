@@ -35,6 +35,11 @@ lab.check(gru)                  # quick try, does not touch the test years
 lab.test(gru, name="My GRU")    # the full test; the result shows in the dashboard
 ```
 
+For TensorFlow, install it with `pip install tensorflow "numpy<2.5"`. Then
+`rolling_dataset(data)` gives a `tf.data.Dataset` of rolling windows (20 daily moves
+and the next one), and `train, stop = lab.parts()` with `train.dataset()` one with
+all of the lab's inputs. `trading_lab/tf_data.py` has an example model.
+
 `trading_lab/__init__.py` explains the kinds of model it takes, the test and the
 pass rule. It reads Alpaca keys from `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`.
 Every full test is added to `model_tests/results.jsonl`, whether it passes or not.
