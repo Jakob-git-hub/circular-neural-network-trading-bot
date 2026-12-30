@@ -47,18 +47,9 @@ class MixedActivation(nn.Module):
         self.logits = nn.Parameter(torch.zeros(n_neurons, 3))  # relu, sin, arctan
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        w = torch.softmax(self.logits, dim=-1)
-        if x.dim() == 1:
-            x = x.unsqueeze(0)
-            squeezed = True
-        else:
-            squeezed = False
-        a = torch.relu(x)
-        s = torch.sin(x)
-        t = torch.atan(x)
-        lib = torch.stack([a, s, t], dim=-1)  # [batch, n, 3]
-        out = (lib * w.view(1, self.logits.shape[0], 3)).sum(-1)
-        return out.squeeze(0) if squeezed else out
+        # x: [batch, n_neurons] or [n_neurons]
+        relu, sin, atan = torch.softmax(self.logits, dim=-1).unbind(-1)
+        return torch.relu(x) * relu + torch.sin(x) * sin + torch.atan(x) * atan
 
 
 class DiffusionDynamics(nn.Module):
