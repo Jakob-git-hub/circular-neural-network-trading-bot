@@ -7,6 +7,7 @@ import torch
 
 from .cnn import CircularNeuralNetwork
 from .data import FeatureBuilder, synthetic_ohlcv
+from .features import FeatureBuilder as ExpandedFeatureBuilder
 from .hebbian import ThreeFactorHebbian
 from .trading_reward import RiskAdjustedReward
 
@@ -42,14 +43,21 @@ class CircularBacktest:
         trade_band: float = 0.0,
         pnl_loss_weight: float = 0.0,
         pos_smooth: float = 0.0,
+        n_features: int | None = None,
+        features: str = "basic",
+        spectral_radius: float | None = None,
     ):
         self.device = device
+        builders = {"basic": FeatureBuilder, "expanded": ExpandedFeatureBuilder}
+        self.feature_builder = builders[features]()
+        if n_features is None:
+            n_features = self.feature_builder.n_features
         self.net = CircularNeuralNetwork(
-            n_nodes=n_nodes, n_lobes=n_lobes, steps=steps,
+            n_nodes=n_nodes, n_lobes=n_lobes, n_features=n_features, steps=steps,
             output_lobe=output_lobe, device=device,
+            spectral_radius=spectral_radius,
         )
         n_features = self.net.input_proj.in_features
-        self.feature_builder = FeatureBuilder()
         self.n_features = n_features
 
         self.hebbian = ThreeFactorHebbian(self.net.graph, eta=hebbian_eta)
@@ -170,6 +178,7 @@ class CircularBacktest:
         self.opt.zero_grad()
         loss.backward()
         self.opt.step()
+        self.net.constrain_weights()
 
         # ---- Hebbian update (local, gated by dopamine) ----
         with torch.no_grad():

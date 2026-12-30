@@ -95,6 +95,22 @@ class CircularGraph:
             # enforce: masked-out edges have exactly zero weight
             self.W.data[self.mask == 0] = 0.0
 
+    def scale_to_spectral_radius(self, radius: float) -> None:
+        """Rescale W so its largest |eigenvalue| equals ``radius``.
+
+        Keeps the recurrence from amplifying perturbations step after step.
+        """
+        with torch.no_grad():
+            current = torch.linalg.eigvals(self.W).abs().max()
+            if current > 0:
+                self.W.mul_(radius / current)
+
+    def constrain(self) -> None:
+        """Restore the weight invariants: W in [-1, 1], exactly 0 where pruned."""
+        with torch.no_grad():
+            self.W.clamp_(-1.0, 1.0)
+            self.W.mul_(self.mask)
+
     def masked_weights(self) -> torch.Tensor:
         """Adjacency actually used in dynamics: W * mask."""
         return self.W * self.mask
