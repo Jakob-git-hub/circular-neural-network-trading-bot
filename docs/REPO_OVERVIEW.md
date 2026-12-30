@@ -43,6 +43,7 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/paper_reversal.py` | Daily forward log of the reversal |
 | `scripts/fetch_massive.py`, `massive_reversal.py` | Second data source and cross-check |
 | `scripts/alpaca_spreads.py`, `alpaca_reversal.py` | Real spreads and the ten-year reversal test |
+| `scripts/transformer.py`, `transformer_big.py` | Transformer models for the 15:30 trade |
 | `dashboard/` | Local web dashboard |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
@@ -573,6 +574,25 @@ downloading; 2016-2023 had not been used for this rule.
 - Charging measured spreads was added after the first results.
 - Not included: short borrowing fees, price impact. The ETF list was chosen
   today.
+
+## Time-series transformer (15:30 trade)
+
+`scripts/transformer.py`: a small transformer (2 layers, 20-day window, 23
+features known at 15:30) trained on 135 ETFs from Alpaca, tested walk-forward on
+2019-2026 and traded on the 30 liquid ETFs. Sharpe after measured half spreads:
+
+| | First run | Cash-like funds removed from target |
+|---|---|---|
+| Reversal rule, same days | 0.31 | 0.31 |
+| Transformer | 0.14 | 0.05 |
+| Half of each | 0.37 | 0.32 |
+
+- **No improvement** over the reversal rule by the rule fixed before training
+  (95% intervals of the differences include zero).
+- In the first run SHV and SHY, whose interest divided by near-zero volatility
+  looked like predictability, inflated the stopping score to 0.13 in one fold.
+  The second run fixes that; it was changed after seeing the first result.
+- `scripts/transformer_big.py` (many stocks, more indicators) is not done yet.
 
 ## Local dashboard
 
