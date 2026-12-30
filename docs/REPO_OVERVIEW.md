@@ -42,10 +42,10 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/fast_executable.py` | Daily reversal as it could be traded |
 | `scripts/paper_reversal.py` | Daily forward log of the reversal |
 | `scripts/fetch_massive.py`, `massive_reversal.py` | Second data source and cross-check |
-| `scripts/alpaca_spreads.py` | Bid/ask spread check (needs Alpaca keys) |
+| `scripts/alpaca_spreads.py`, `alpaca_reversal.py` | Real spreads and the ten-year reversal test |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 66 smoke and regression tests |
+| `tests/` | 68 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -92,7 +92,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 66 tests pass (run 2026-12-28). The other docs still say 11.
+- All 68 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -550,6 +550,28 @@ The result is not a quirk of one vendor. It does not make it significant: two
 years is too short, and both show the same market days. The free Massive plan
 has two years of bars and no bid/ask quotes. Its daily bars must be dated by UTC
 date (`fetch_massive.trading_date`).
+
+### Ten years on Alpaca data, with measured spreads
+
+`scripts/alpaca_reversal.py`: the 15:30 rule, filled at the close, on
+consolidated (SIP) bars 2016-01 to 2026-12. The method was committed before
+downloading; 2016-2023 had not been used for this rule.
+
+| Sharpe ratio | 0 bp | 1 bp | Measured half spread | Break-even |
+|---|---|---|---|---|
+| 2016-2023 | 0.84 | 0.51 | 0.52 | 2.55 bp |
+| 2024-2026 | 0.66 | 0.33 | 0.44 | 2.0 bp |
+| 2016-2026 | 0.79 | 0.46 | 0.50 (about 5% a year) | 2.4 bp |
+
+- It held up on the unused years, but it is weak and uneven: negative before
+  costs in 2020, 2022 and 2026. At 0.50 over 11 years it is only about 1.7
+  standard errors from zero.
+- Half spread at 15:59 averaged 0.94-1.14 bp in 2016-2017 and 0.57-0.66 bp
+  since 2023 (mean of ETF medians, sampled quarterly). Orders in the closing
+  auction do not cross this spread.
+- Charging measured spreads was added after the first results.
+- Not included: short borrowing fees, price impact. The ETF list was chosen
+  today.
 
 ## Paper trading
 

@@ -36,3 +36,15 @@ def test_bars_follow_pages_and_line_up_by_session():
     close, at = tables(daily, half)
     assert close["SPY"].tolist() == [2, 3] and at["SPY"].tolist() == [5.0]
     assert at.index[0] == close.index[0]
+
+
+def test_spread_cost_charges_each_etf_its_own_spread():
+    from scripts.alpaca_reversal import spread_cost
+
+    days = pd.bdate_range("2026-01-05", periods=3)
+    w = pd.DataFrame({"A": [0.5, -0.5, 0], "B": [-0.5, 0.5, 0]}, index=days)
+    spreads = pd.DataFrame({"year": 2026, "ticker": ["A", "B"], "window": "15:59",
+                            "bp": [1.0, 3.0]})
+    cost = spread_cost(w, spreads)
+    assert cost.iloc[1] == pytest.approx((0.5 * 1 + 0.5 * 3) * 1e-4)    # open
+    assert cost.iloc[2] == pytest.approx((1.0 * 1 + 1.0 * 3) * 1e-4)    # flip

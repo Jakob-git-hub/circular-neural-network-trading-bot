@@ -58,11 +58,11 @@ def half_spread_bp(quotes: list[dict]) -> float:
 
 
 def window_quotes(ticker: str, day: str, hour: int, minute: int, fetch=get_json) -> list:
-    """Quotes in one minute; only the first page (up to 10,000) is sampled."""
+    """Quotes in one minute; only the first 1,000 are sampled."""
     start = datetime.fromisoformat(day).replace(hour=hour, minute=minute, tzinfo=NY)
     query = urllib.parse.urlencode({
         "start": start.isoformat(), "end": (start + timedelta(seconds=59)).isoformat(),
-        "feed": "sip", "limit": 10000})
+        "feed": "sip", "limit": 1000})
     return fetch(f"{BASE}/v2/stocks/{ticker}/quotes?{query}").get("quotes") or []
 
 
