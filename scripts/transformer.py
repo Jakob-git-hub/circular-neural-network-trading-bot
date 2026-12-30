@@ -22,6 +22,7 @@ import argparse
 import sys
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -71,17 +72,23 @@ def summarise_day(half: pd.DataFrame) -> pd.DataFrame:
 
 def fetch(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    for i in range(0, len(ALL), 5):
+
+    def one(i: int) -> None:
         group = ALL[i:i + 5]
         path = folder / f"part{i // 5:02d}.csv"
         if path.exists():
-            continue
+            return
         daily = pages(group, "1Day", START, END)
         daily["date"] = pd.to_datetime(daily["time"], utc=True).dt.tz_localize(None).dt.normalize()
         day = daily.set_index(["ticker", "date"])[["c", "v"]]
         day.columns = ["close", "day_volume"]
-        summarise_day(pages(group, "30Min", START, END)).join(day, how="outer").to_csv(path)
+        out = summarise_day(pages(group, "30Min", START, END)).join(day, how="outer")
+        out.to_csv(path.with_suffix(".tmp"))
+        path.with_suffix(".tmp").rename(path)            # no half-written parts
         print(f"{path.name}: {', '.join(group)}", flush=True)
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(one, range(0, len(ALL), 5)))
 
 
 def load(folder: Path) -> dict:
@@ -225,6 +232,7 @@ def train(folder: Path, fold: int, seed: int, epochs: int = 60, patience: int = 
                 break
     model.load_state_dict(best)
     np.savez(folder / f"pred_{fold}_{seed}.npz", pairs=test, score=predict(test))
+    print(f"saved fold {fold} seed {seed}", flush=True)
 
 
 # ---------------------------------------------------------------- report
