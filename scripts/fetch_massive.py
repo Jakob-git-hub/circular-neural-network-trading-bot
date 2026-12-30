@@ -13,11 +13,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pandas as pd
+
+sys.path[:0] = [str(Path(__file__).resolve().parent)]
+
+from certificates import context
 
 BASE = "https://api.massive.com"
 FIELDS = {"o": "open", "h": "high", "l": "low", "c": "close", "v": "volume"}
@@ -32,7 +38,7 @@ def get_json(url: str, tries: int = 6, wait: float = 15.0) -> dict:
     for attempt in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
-                                        timeout=60) as response:
+                                        timeout=60, context=context()) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             if error.code != 429 or attempt == tries - 1:   # 429: rate limit

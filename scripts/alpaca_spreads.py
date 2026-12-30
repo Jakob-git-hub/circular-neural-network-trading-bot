@@ -14,15 +14,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import ssl
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
+
+sys.path[:0] = [str(Path(__file__).resolve().parent)]
+
+from certificates import context
 
 BASE = "https://data.alpaca.markets"
 NY = ZoneInfo("America/New_York")
@@ -39,12 +46,17 @@ def get_json(url: str) -> dict:
     for attempt in range(8):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
-                                        timeout=60) as response:
+                                        timeout=60, context=context()) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             if error.code != 429 or attempt == 7:        # 429: 200 requests a minute
                 raise
             time.sleep(10)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            broken = isinstance(getattr(error, "reason", None), ssl.SSLCertVerificationError)
+            if broken or attempt == 7:                   # a dropped connection is retried
+                raise
+            time.sleep(5)
     raise RuntimeError("unreachable")
 
 

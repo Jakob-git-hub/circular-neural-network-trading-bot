@@ -148,6 +148,14 @@ def test_sklearn_network_and_custom_models_run(lab):
     assert set(line["stats"]) == {"sharpe", "annual", "drawdown", "turnover"}
 
 
+def test_missing_costs_are_measured_once(lab, monkeypatch, tmp_path):
+    text, calls = store.SPREADS.read_text(), []
+    monkeypatch.setattr(store, "SPREADS", tmp_path / "new.csv")
+    monkeypatch.setattr(store, "measure_spreads",
+                        lambda folder, path: (calls.append(folder), path.write_text(text)))
+    assert len(lab._spreads()) == len(lab._spreads()) == 11 and calls == [lab.folder]
+
+
 def test_early_closes():
     days = [dt.date(2024, 7, 3), dt.date(2024, 11, 29), dt.date(2024, 12, 24), dt.date(2018, 11, 23)]
     assert all(map(store.early_close, days))
@@ -164,3 +172,92 @@ def test_a_day_of_afternoon_prices_follows_pages():
     assert out.to_dict("records") == [{"ticker": "SPY", "p15": 1.0, "p1530": 2.0,
                                        "date": "2024-07-01"}]
     assert trading_lab.stats(pd.Series([-0.1, 0.0, 0.05]))["drawdown"] == -0.1
+
+
+def test_https_is_verified_without_system_certificates(monkeypatch):
+    import ssl
+
+    import certificates
+
+    empty = lambda: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)     # as python.org's on a Mac
+    monkeypatch.setattr(ssl, "create_default_context", empty)
+    certificates.context.cache_clear()
+    made = certificates.context()
+    certificates.context.cache_clear()
+    assert made.verify_mode == ssl.CERT_REQUIRED and made.check_hostname
+    assert empty().cert_store_stats()["x509_ca"] == 0 < made.cert_store_stats()["x509_ca"]
+
+
+def test_dropped_connections_are_retried_but_bad_certificates_are_not(monkeypatch):
+    import io
+    import ssl
+    import urllib.error
+
+    import alpaca_spreads
+
+    monkeypatch.setattr(alpaca_spreads.time, "sleep", lambda s: None)
+    answers = [urllib.error.URLError("reset"), TimeoutError(), io.BytesIO(b'{"ok": 1}')]
+
+    def urlopen(*args, **kwargs):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(alpaca_spreads.urllib.request, "urlopen", urlopen)
+    assert alpaca_spreads.get_json(alpaca_spreads.BASE + "/x") == {"ok": 1}
+    answers[:] = [urllib.error.URLError(ssl.SSLCertVerificationError("no issuer")), None]
+    with pytest.raises(urllib.error.URLError):
+        alpaca_spreads.get_json(alpaca_spreads.BASE + "/x")
+    assert len(answers) == 1
+
+
+def test_rolling_windows_hold_past_moves_and_the_next_one(lab, capsys):
+    from trading_lab import latest_windows, rolling_windows
+
+    close = pd.DataFrame({"A": [1, 2, 3, 6, 12.0], "B": [1, 1, np.nan, 1, 1.0]})
+    x, y = rolling_windows(close, days=2)
+    np.testing.assert_allclose(x[..., 0], [[1, 0.5], [0.5, 1]])       # B has a gap
+    np.testing.assert_allclose(y, [1, 1])
+
+    lab_x, _ = rolling_windows(lab.data)
+    early = lab.data["close"].loc[:"2018-12-31"]
+    assert lab_x.shape == ((len(early) - 21) * early.shape[1], 20, 1)
+    assert "2018-12-31" in capsys.readouterr().out
+
+    view = lab._view(800)
+    tickers, x = latest_windows(view)
+    assert x.shape == (len(tickers), 20, 1)
+    now = view.price / view.close.iloc[-1] - 1
+    np.testing.assert_allclose(x[:, -1, 0], now[tickers], rtol=1e-3, atol=1e-6)
+
+
+def test_tensorflow_datasets(lab, tmp_path):
+    tf = pytest.importorskip("tensorflow")
+    from trading_lab import latest_windows, rolling_dataset
+
+    view = lab._view(300)
+    path = str(tmp_path / "windows")
+    rolling_dataset(view, shuffle=False).save(path)
+    x, y = next(iter(tf.data.Dataset.load(path)))
+    assert x.shape == (512, 20, 1) and y.shape == (512,)
+
+    train, stop = lab.parts()
+    assert max(lab.dates[p.pairs[:, 0].max()].year for p in (train, stop)) == 2018
+    made = stop.dataset(batch=100, shuffle=False)
+    x, y = next(iter(made))
+    np.testing.assert_array_equal(x, stop.windows(np.arange(100)))
+    np.testing.assert_allclose(y, stop.y[:100])
+    assert int(made.cardinality()) == -(-len(stop) // 100)
+
+    class Keras:
+        def fit(self, data):
+            self.net = tf.keras.Sequential([tf.keras.layers.LSTM(2), tf.keras.layers.Dense(1)])
+            self.net.compile("adam", "mse")
+            self.net.fit(rolling_dataset(data).take(3), verbose=0)
+
+        def predict(self, data):
+            tickers, x = latest_windows(data)
+            return pd.Series(self.net.predict_on_batch(x)[:, 0], tickers)
+
+    assert np.isfinite(lab.check(Keras()))
