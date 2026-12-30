@@ -170,10 +170,15 @@ class Lab:
 
     def check(self, model, fold=FOLDS[0]) -> float:
         """Learn up to 2017 and score 2018: the average daily correlation between
-        scores and outcomes (good models here reach only a few hundredths)."""
+        scores and outcomes (good models here reach only a few hundredths). A model
+        with ``predict(data)`` is fitted once, at the start of 2018."""
         if is_rule(model):
-            raise TypeError("check is for models that learn; use lab.test for a rule")
-        score = _train(model, self.folder, fold, 0, "check", "check")
+            stop = Part(self.x, self.y, self.split(fold)[1], self.names)
+            total = self._run_rule(model, fold - 1, fold - 1)
+            scores = total[stop.pairs[:, 0], stop.pairs[:, 1]]
+            score = stop.daily_corr(np.where(np.isfinite(scores), scores, np.nanmean(scores)))
+        else:
+            score = _train(model, self.folder, fold, 0, "check", "check")
         print(f"daily correlation in {fold - 1}: {score:+.4f}")
         return score
 
@@ -181,7 +186,7 @@ class Lab:
              show=True) -> dict:
         """The standard test. ``workers`` trains that many folds at the same time."""
         if is_rule(model):
-            total = self._run_rule(model, progress)
+            total = self._run_rule(model, progress=progress)
         else:
             from joblib import Parallel, delayed
 
@@ -208,20 +213,22 @@ class Lab:
         done = {k: d[k][etfs].iloc[:day] for k in ("open", "high", "low", "close")}
         late = {k: d[k][etfs].iloc[:day + 1] for k in ("p15", "p1530")}
         date = self.dates[day].date()
+        price = late["p1530"].iloc[-1]
         at = lambda h, m: pd.Timestamp.combine(date, dt.time(h, m)).tz_localize(store.NY)
         return SimpleNamespace(**done, volume=d["day_volume"][etfs].iloc[:day],
-                               price=late["p1530"].iloc[-1].dropna(), intraday=late,
-                               now=at(15, 30), session=pd.Timestamp(date), close_now=at(16, 0))
+                               price=price.dropna(), intraday=late, now=at(15, 30),
+                               session=self.dates[day],     # close with today's price added
+                               close_now=pd.concat([done["close"], price.to_frame(self.dates[day]).T]))
 
-    def _run_rule(self, model, progress=None) -> np.ndarray:
+    def _run_rule(self, model, first=FOLDS[0], final=FOLDS[-1] + 1, progress=None) -> np.ndarray:
         etfs = self.tickers[:self.n_etf]
         total = np.full((len(self.dates), self.n_etf), np.nan)
-        days = np.flatnonzero((self.dates.year >= FOLDS[0])
+        days = np.flatnonzero((self.dates.year >= first) & (self.dates.year <= final)
                               & self.valid[:, :self.n_etf].any(axis=1))
         fitted = None
         for done, day in enumerate(days, 1):
             view = self._view(day)
-            fold = max(f for f in FOLDS if f <= self.dates[day].year)
+            fold = max((f for f in FOLDS if f <= self.dates[day].year), default=0)
             if fold != fitted and hasattr(model, "fit"):
                 model.fit(view)
             fitted = fold

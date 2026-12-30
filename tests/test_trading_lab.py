@@ -121,6 +121,10 @@ def test_the_reversal_as_a_rule_equals_the_benchmark(lab):
         def predict(self, data):
             return -(data.price / data.close.iloc[-1] - 1)
 
+    assert np.isfinite(lab.check(Reversal()))
+    view = lab._view(800)
+    assert (view.close_now.index[-1], len(view.close_now)) == (view.session, 801)
+    assert view.close_now.iloc[-1].dropna().equals(view.price.rename(view.session))
     line = lab.test(Reversal(), "Reversal", save=False)
     assert line["stats"] == line["benchmarks"]["Daily reversal"]
     assert line["versus_reversal"] == [0, 0] and not lab.results.exists()
