@@ -135,13 +135,23 @@ class Alpaca:
 
     def daily_bars(self, symbols: list[str], start: str, end: str):
         """Yield (symbol, date, open, high, low, close, volume), adjusted, all pages."""
-        query = {"symbols": ",".join(symbols), "timeframe": "1Day", "start": start, "end": end,
+        for symbol, b in self._bars(symbols, "1Day", start, end):
+            # stamped at midnight New York, which is the same UTC date
+            yield symbol, b["t"][:10], b["o"], b["h"], b["l"], b["c"], b["v"]
+
+    def half_hours(self, symbols: list[str], start: str, end: str):
+        """Yield (symbol, start of the bar in UTC, open), adjusted."""
+        for symbol, b in self._bars(symbols, "30Min", start, end):
+            yield symbol, b["t"], b["o"]
+
+    def _bars(self, symbols: list[str], timeframe: str, start: str, end: str):
+        query = {"symbols": ",".join(symbols), "timeframe": timeframe, "start": start, "end": end,
                  "adjustment": "all", "feed": "sip", "limit": 10000}
         while True:
             page = self._call("GET", DATA, "/v2/stocks/bars", query)
             for symbol, bars in (page.get("bars") or {}).items():
-                for b in bars:                  # stamped at midnight New York = same UTC date
-                    yield symbol, b["t"][:10], b["o"], b["h"], b["l"], b["c"], b["v"]
+                for b in bars:
+                    yield symbol, b
             if not page.get("next_page_token"):
                 return
             query["page_token"] = page["next_page_token"]

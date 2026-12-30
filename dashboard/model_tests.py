@@ -12,7 +12,7 @@ import json
 import math
 from pathlib import Path
 
-from dashboard.models import FOLDER, ROOT
+from dashboard.models import FOLDER, ROOT, ModelError, slug
 
 FILE = ROOT / "model_tests" / "results.jsonl"
 STATS = ("sharpe", "annual", "drawdown", "turnover")
@@ -43,6 +43,11 @@ def _clean(row: dict, folder: Path) -> dict:
     out["versus_reversal"] = [_number(v) for v in low_high] if low_high else None
     out["growth"] = [[str(d), _number(v)] for d, v in row["growth"]] if row.get("growth") else None
     name = Path(out["model_file"]).name if out["model_file"] else None
+    if name is None:                            # a notebook model that was exported by name
+        try:
+            name = f"{slug(out['name'])}.py"
+        except ModelError:
+            pass
     out["connected"] = Path(name).stem if name and (folder / name).is_file() else None
     return out
 

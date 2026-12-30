@@ -15,12 +15,13 @@ sys.path[:0] = [str(ROOT / "scripts")]
 import paper_reversal
 import paper_trade
 from fast_executable import liquid_mask
-from fetch_etf_panel import EXTRA, HOLDOUT, TICKERS
+from fetch_etf_panel import EXTRA, FRESH, HOLDOUT, TICKERS
 from improved_portfolio import portfolio
 from reversal_improvements import book
 from simple_portfolio import SHORT, monthly
 
 DATA = ROOT / "data"
+LAB_ETFS = sorted({*TICKERS, *EXTRA, *HOLDOUT, *FRESH})      # what trading_lab gives a model
 STRATEGIES = {
     "hold": ("Hold everything", "Every ETF at equal risk. The benchmark."),
     "trend": ("Trend, 105 ETFs", "Hold an ETF only if it rose over 12 months. Daily."),

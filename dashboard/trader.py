@@ -7,6 +7,7 @@ import os
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -54,13 +55,13 @@ class Trader:
                                                            "last": None}}
         if (self.folder / "state.json").exists():
             self.state.update(json.loads((self.folder / "state.json").read_text()))
-        self.client = None
+        self.client = self.keys = None
         key, secret = os.environ.get("APCA_API_KEY_ID"), os.environ.get("APCA_API_SECRET_KEY")
         if not (key and secret) and self._keys.exists():
             saved = json.loads(self._keys.read_text())
             key, secret = saved["key"], saved["secret"]
         if key and secret:
-            self.client = self._connect(key, secret)
+            self.client, self.keys = self._connect(key, secret), (key, secret)
 
     # ------------------------------------------------------------ files
 
@@ -105,12 +106,12 @@ class Trader:
                 raise Refused("Alpaca did not accept this key and secret for the paper account")
             raise
         self._write(self._keys, {"key": key, "secret": secret})
-        self.client = client
+        self.client, self.keys = client, (key, secret)
 
     def disconnect(self) -> None:
         self.set_auto(False)
         self._keys.unlink(missing_ok=True)
-        self.client = None
+        self.client = self.keys = None
 
     def _need(self):
         if self.client is None:
@@ -273,9 +274,10 @@ class Trader:
                   if day(t).date().isoformat() == session and t["p"] > 0}
         if not flat:
             self._fresh(symbols, session)
-            values, printed = models.run(model, self.store.path, session, self._now().isoformat(),
-                                         {s: p for s, p in prices.items() if s in symbols},
-                                         self.model_folder)
+            current = {s: p for s, p in prices.items() if s in symbols}
+            values, printed = models.run(
+                model, self.store.path, session, self._now().isoformat(), current, self.model_folder,
+                intraday=self._intraday(symbols, session, current) if model["intraday"] else None)
             weights = target_weights(values, output, rules)
             # a weights model has already chosen; a missing score could have been the best one
             missing = [s for s in symbols if s not in prices and
@@ -322,6 +324,31 @@ class Trader:
         if len(late) > 0.05 * len(symbols):
             raise Refused(f"no prices up to {need} for {', '.join(late[:8])}. Check the symbols "
                           "or try again in a few minutes")
+
+    def _intraday(self, symbols: list[str], session: str, prices: dict[str, float]) -> dict:
+        """Prices at 15:00 and 15:30 on the last 45 days. Today's 15:30 is the current price."""
+        client = self._need()
+        start = (datetime.fromisoformat(session) - timedelta(days=80)).date().isoformat()
+        days = [d["date"] for d in client.calendar(start, session) if d["date"] <= session][-45:]
+        delayed = self._now() - timedelta(minutes=16)            # free plans lag 15 minutes
+
+        def afternoon(day):                     # asking for whole days would be ten times slower
+            at = datetime.fromisoformat(f"{day}T15:00").replace(tzinfo=NY)
+            end = min(at + timedelta(minutes=30, seconds=59), delayed)
+            if end <= at:
+                return []
+            return list(client.half_hours(symbols, at.isoformat(), end.isoformat(timespec="seconds")))
+
+        out: dict[str, dict] = {name: {d: {} for d in days} for name in ("p15", "p1530")}
+        with ThreadPoolExecutor(6) as pool:
+            for day, rows in zip(days, pool.map(afternoon, days)):
+                for symbol, stamp, price in rows:
+                    at = datetime.fromisoformat(stamp[:19] + "+00:00").astimezone(NY)
+                    name = {(15, 0): "p15", (15, 30): "p1530"}.get((at.hour, at.minute))
+                    if name:
+                        out[name][day][symbol] = price
+        out["p1530"][session] = dict(prices)
+        return out
 
     def _shortable(self, symbol: str) -> bool:
         key = (symbol, self._now().date().isoformat())

@@ -28,6 +28,8 @@ def predict(data) -> pd.Series:
     data.price      the latest price of each symbol
     data.close_now  data.close with the latest price added as today's row
     data.now        the current New York time
+    data.intraday   {"p15": table, "p1530": table}, the prices at 15:00 and 15:30 on
+                    the last 45 days; only if this file has a line  INTRADAY = True
 
     For a trained network, keep its weights next to this file and load them here:
 

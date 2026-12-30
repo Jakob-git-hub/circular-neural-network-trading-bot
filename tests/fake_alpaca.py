@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from dashboard.alpaca import DATA, PAPER, Alpaca
+from dashboard.prices import NY
 
 
 class FakeAlpaca:
@@ -47,6 +48,12 @@ class FakeAlpaca:
         if path == "/v2/stocks/bars":
             rows = [(s, d, c) for s in symbols if s in self.closes
                     for d, c in zip(self.days, self.closes[s]) if d >= q["start"][:10]]
+            if q["timeframe"] == "30Min":                     # 55 at 15:00 and 66 at 15:30
+                return 200, {"next_page_token": None, "bars": {
+                    s: [{"t": f"{datetime.fromisoformat(d + clock).replace(tzinfo=NY).astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
+                         "o": o} for d in self.days if d == q["start"][:10]
+                        for clock, o in (("T14:30", 44), ("T15:00", 55), ("T15:30", 66))]
+                    for s in symbols if s in self.closes}}
             at = int(q.get("page_token", 0))
             bars = {}
             for s, d, c in rows[at:at + 500]:                 # small pages, to test paging

@@ -29,6 +29,7 @@ def read(path: Path, standard: list[str]) -> dict:
     """What a model file says about itself, without running it."""
     info = {"id": path.stem, "file": path.name, "name": path.stem.replace("_", " ").capitalize(),
             "description": "", "output": "scores", "symbols": list(standard), "defaults": {},
+            "intraday": False,
             "error": None}
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -37,7 +38,7 @@ def read(path: Path, standard: list[str]) -> dict:
             if not (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)):
                 continue
             key = node.targets[0].id
-            if key in ("NAME", "DESCRIPTION", "OUTPUT", "SYMBOLS", "DEFAULTS"):
+            if key in ("NAME", "DESCRIPTION", "OUTPUT", "SYMBOLS", "DEFAULTS", "INTRADAY"):
                 try:
                     info[key.lower()] = ast.literal_eval(node.value)
                 except ValueError:
@@ -67,12 +68,17 @@ def find(standard: list[str], folder: Path = FOLDER) -> list[dict]:
     return [read(p, standard) for p in sorted(folder.glob("*.py")) if not p.name.startswith("_")]
 
 
+def slug(name: str) -> str:
+    """A file name for a model's name."""
+    out = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    if not out or not out[0].isalpha() or len(out) > 50:
+        raise ModelError("start the name with a letter, and use letters and numbers")
+    return out
+
+
 def create(name: str, folder: Path = FOLDER) -> str:
     """Copy the template to a new file named after the model, and return its id."""
-    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    if not slug or not slug[0].isalpha() or len(slug) > 50:
-        raise ModelError("start the name with a letter, and use letters and numbers")
-    path = folder / f"{slug}.py"
+    path = folder / f"{slug(name)}.py"
     text = (folder / "_template.py").read_text(encoding="utf-8")
     text = text.replace('NAME = "My model"', f"NAME = {json.dumps(name.strip())}")
     try:
@@ -80,11 +86,11 @@ def create(name: str, folder: Path = FOLDER) -> str:
             f.write(text)
     except FileExistsError:
         raise ModelError(f"{path.name} already exists")
-    return slug
+    return path.stem
 
 
 def run(model: dict, database: Path, session: str, now: str, prices: dict[str, float],
-        folder: Path = FOLDER, timeout: int = TIMEOUT) -> tuple[dict[str, float], str]:
+        folder: Path = FOLDER, timeout: int = TIMEOUT, intraday: dict | None = None) -> tuple[dict[str, float], str]:
     """(value per symbol, what the model printed)."""
     if model["error"]:
         raise ModelError(model["error"])
@@ -92,7 +98,7 @@ def run(model: dict, database: Path, session: str, now: str, prices: dict[str, f
         job, answer = Path(tmp) / "job.json", Path(tmp) / "answer.json"
         job.write_text(json.dumps({
             "file": str(folder / model["file"]), "database": str(database), "session": session,
-            "now": now, "symbols": model["symbols"], "prices": prices}))
+            "now": now, "symbols": model["symbols"], "prices": prices, "intraday": intraday}))
         env = {k: v for k, v in os.environ.items() if not k.startswith("APCA_")}
         try:
             done = subprocess.run([sys.executable, "-m", "dashboard.run_model", str(job), str(answer)],

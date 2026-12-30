@@ -42,12 +42,14 @@ label.key{cursor:pointer;margin-right:12px;white-space:nowrap}
 <div class="mute">Alpaca paper account only, no real money.</div>
 <nav>
   <button data-tab="trade" aria-pressed="true">Trade</button>
+  <button data-tab="lab" aria-pressed="false">Test lab</button>
   <button data-tab="back" aria-pressed="false">Backtests</button>
   <button data-tab="paper" aria-pressed="false">Signal log</button>
   <button data-tab="notes" aria-pressed="false">Research notes</button>
   <button data-tab="tests" aria-pressed="false">Model tests</button>
 </nav>
 <section id="trade"></section>
+<section id="lab" hidden></section>
 <section id="tests" hidden></section>
 <section id="back" class="empty" hidden>
   <div class="card" id="nodata" hidden><p id="nodatatext"></p><button id="getdata">Download backtest prices</button></div>
@@ -146,7 +148,7 @@ async function tests(){
   const rows=t.results, passed=rows.filter(r=>r.passed).length;
   let h=`<div class="card"><h2>Model tests</h2><div class="mute">Every model gets the same test, after trading costs. Trying many models produces some lucky winners, so failed attempts are listed too.</div>`;
   h+=t.problems.map(p=>`<div class="note bad">${esc(p)}</div>`).join("");
-  if(!rows.length){box.innerHTML=h+"<p>No model has been tested yet. Results appear here once they are added to <code>model_tests/results.jsonl</code>.</p></div>";return}
+  if(!rows.length){box.innerHTML=h+"<p>No model has been tested yet. Write one in the Test lab and run its last cell.</p></div>";return}
   const one=rows.find(r=>r.id===testPick)||rows[0];testPick=one.id;
   h+=`<p>${rows.length} attempt${rows.length>1?"s":""}, ${passed} passed.</p><div class="wide"><table><thead><tr><th>Model</th><th class="l">Result</th><th>Sharpe</th><th>Return/yr</th><th>Worst fall</th><th>Traded/yr</th><th>Tested</th></tr></thead><tbody>`;
   h+=rows.map(r=>`<tr class="pick" data-id="${esc(r.id)}" tabindex="0" aria-selected="${r===one}"><td>${esc(r.name)}</td><td class="l">${r.passed?"✓ Passed":"✕ Did not pass"}</td><td>${num(r.stats.sharpe)}</td><td>${pct(r.stats.annual)}</td><td>${pct(r.stats.drawdown)}</td><td>${r.stats.turnover==null?"–":r.stats.turnover.toFixed(0)+"×"}</td><td>${esc(r.tested_on)}</td></tr>`).join("")+"</tbody></table></div></div>";
@@ -157,7 +159,7 @@ async function tests(){
   if(one.versus_reversal)h+=`<p>Sharpe minus the daily reversal's, 95% range: ${one.versus_reversal.map(num).join(" to ")}.</p>`;
   if(one.notes)h+=`<p class="mute">${esc(one.notes)}</p>`;
   if(one.growth)h+=`<h2 style="margin-top:12px">Growth of 1 (log scale)</h2><div class="tip" id="tipG"></div><div id="growth"></div>`;
-  const use=one.connected?`<button id="use" class="${one.passed?"main":""}">${one.passed?"Use for paper trading":"Open in the Trade tab"}</button>`:`<p class="mute">Not connected for trading: no file for it in trading_models.</p>`;h=h.replace("<!--use-->",use);
+  const use=one.connected?`<button id="use" class="${one.passed?"main":""}">${one.passed?"Use for paper trading":"Open in the Trade tab"}</button>`:`<p class="mute">Not connected for trading: a model from the Test lab gets connected with its Use for paper trading button.</p>`;h=h.replace("<!--use-->",use);
   box.innerHTML=h+"</div>";
   if(one.growth)lines($("#growth"),$("#tipG"),[{name:one.name,color:"var(--s1)",points:one.growth}],{log:true});
   if($("#use"))$("#use").onclick=()=>{document.querySelector("[data-tab=trade]").click();window.useModel(one.connected)};
@@ -165,12 +167,13 @@ async function tests(){
 }
 document.querySelectorAll("nav button").forEach(b=>b.onclick=async()=>{
   document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-pressed",x===b));
-  for(const id of ["trade","tests","back","paper","notes"])$("#"+id).hidden=id!==b.dataset.tab;
+  for(const id of ["trade","lab","tests","back","paper","notes"])$("#"+id).hidden=id!==b.dataset.tab;
   if(b.dataset.tab==="back"&&!data)load();
+  if(b.dataset.tab==="lab")window.showLab();
   if(b.dataset.tab==="tests")tests();
   if(b.dataset.tab==="paper")paper();
   if(b.dataset.tab==="notes")$("#text").textContent=(await get("/api/notes")).text;
 });
 ["#cost","#start","#end"].forEach(s=>$(s).onchange=load);
 $("#getdata").onclick=async()=>{await fetch("/api/backtests/download",{method:"POST",headers:{"X-Token":document.querySelector("meta[name=token]").content},body:"{}"});load()};
-</script><script src="/trade.js"></script></body></html>
+</script><script src="/trade.js"></script><script src="/lab.js"></script></body></html>

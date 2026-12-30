@@ -45,10 +45,11 @@ broker access; paper trading lives in `dashboard/`. Despite the file name,
 | `scripts/alpaca_spreads.py`, `alpaca_reversal.py` | Real spreads and the ten-year reversal test |
 | `scripts/transformer.py`, `transformer_big.py` | Transformer models for the 15:30 trade |
 | `dashboard/` | Local web dashboard and Alpaca paper trading |
+| `notebooks/` | Test lab notebooks; `_start.ipynb` is the starting point |
 | `trading_models/` | Models the dashboard can trade, one file each |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 116 smoke and regression tests |
+| `tests/` | 123 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -625,6 +626,17 @@ computer only.
   same 30 ETFs with weights correlated 0.99995 (Alpaca instead of Yahoo closes).
 
 Paper fills ignore price impact, and there are no borrowing fees or dividends.
+
+**Test lab** opens Jupyter with a ready-made notebook (`notebooks/`). The data and
+the standard test come from the `trading_lab` package. "Set up the lab" installs
+Jupyter, PyTorch and scikit-learn in `.venv` once.
+
+- "Use for paper trading" copies the notebook's `# MODEL` cell to
+  `trading_models/`. It then trades what the test scores: the 30 most traded ETFs,
+  long and short in proportion to the score, in the closing auction.
+- Only models with `predict(self, data)` can be exported so far. If they have
+  `fit(self, data)`, they are trained on first use and again every two years.
+- The paper keys are passed to Jupyter, so notebooks can download prices.
 
 **Model tests** shows `model_tests/results.jsonl`, one JSON line per tested model,
 failures included. The fields are listed in `dashboard/model_tests.py`.

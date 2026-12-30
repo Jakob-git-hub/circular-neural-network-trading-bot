@@ -18,10 +18,10 @@ from dashboard.prices import NY
 from dashboard.trader import FLAT, Refused, Trader
 from tests.fake_alpaca import FakeAlpaca
 
-NAMES = ["SPY", "AAA", "BBB", "CCC", "DDD"]
+NAMES = ["SPY", "EEM", "GLD", "QQQ", "TLT"]
 MODEL = """
 NAME = "Test"
-SYMBOLS = "SPY AAA BBB CCC DDD"
+SYMBOLS = "SPY EEM GLD QQQ TLT"
 def predict(data):
     print("rows", len(data.close))
     return {scores}
@@ -56,7 +56,7 @@ def world(tmp_path, monkeypatch):
                       model_folder=tmp_path / "models", wait=lambda s: None)
     w.trader.connect("PKTEST", "s")
     w.folder = tmp_path
-    w.model({"AAA": 3.0, "BBB": 2.0, "CCC": 1.0, "DDD": -1.0})
+    w.model({"EEM": 3.0, "GLD": 2.0, "QQQ": 1.0, "TLT": -1.0})
     w.trader.set_rules("test", {"count": 2, "max_weight": 0.5})
     return w
 
@@ -105,10 +105,10 @@ def test_plan_leaves_unpriced_and_unshortable_symbols():
 def test_preview_then_send_then_nothing_left_to_do(world):
     d = world.go(budget=10_000)
     assert world.fake.orders == []                                   # a preview sends nothing
-    assert {(o["symbol"], o["side"], o["qty"]) for o in d["orders"]} == {("AAA", "buy", 49), ("BBB", "buy", 49)}
+    assert {(o["symbol"], o["side"], o["qty"]) for o in d["orders"]} == {("EEM", "buy", 49), ("GLD", "buy", 49)}
     assert "rows 300" in d["printed"]
     result = world.trader.send(d["id"])
-    assert result["sent"] == 2 and world.fake.held == {"AAA": 49, "BBB": 49}
+    assert result["sent"] == 2 and world.fake.held == {"EEM": 49, "GLD": 49}
     with pytest.raises(Refused, match="already sent"):
         world.trader.send(d["id"])
     assert world.go()["orders"] == []
@@ -117,16 +117,16 @@ def test_preview_then_send_then_nothing_left_to_do(world):
 
 def test_changed_scores_flip_a_position(world):
     world.trader.send(world.go(style="long_short", budget=10_000)["id"])
-    assert world.fake.held["DDD"] < 0 < world.fake.held["AAA"]
-    world.model({"AAA": -3.0, "DDD": 3.0})
+    assert world.fake.held["TLT"] < 0 < world.fake.held["EEM"]
+    world.model({"EEM": -3.0, "TLT": 3.0})
     result = world.trader.send(world.go()["id"])
-    assert result["failed"] == 0 and world.fake.held["DDD"] > 0 > world.fake.held["AAA"]
-    assert "BBB" not in world.fake.held                              # no longer wanted
+    assert result["failed"] == 0 and world.fake.held["TLT"] > 0 > world.fake.held["EEM"]
+    assert "GLD" not in world.fake.held                              # no longer wanted
 
 
 def test_a_flip_waits_for_the_old_position_to_close(world):
     world.trader.send(world.go(style="long_short", budget=10_000)["id"])
-    world.model({"AAA": -3.0, "DDD": 3.0})
+    world.model({"EEM": -3.0, "TLT": 3.0})
     d = world.go()
     world.fake.hold_fills = True
     result = world.trader.send(d["id"])
@@ -152,7 +152,7 @@ def test_sending_is_refused_when_it_would_be_wrong(world):
     with pytest.raises(Refused, match="closed"):
         world.trader.send(d["id"])
     world.fake.open = True
-    world.fake.held["AAA"] = 5
+    world.fake.held["EEM"] = 5
     with pytest.raises(Refused, match="positions changed"):
         world.trader.send(d["id"])
     world.move(minutes=11)
@@ -165,7 +165,7 @@ def test_other_positions_are_left_alone(world):
     world.fake.held["XYZ"], world.fake.price["XYZ"] = 5, 10.0
     world.trader.send(world.go()["id"])
     d = world.trader.decide(FLAT)
-    assert {o["symbol"] for o in d["orders"]} == {"AAA", "BBB"}
+    assert {o["symbol"] for o in d["orders"]} == {"EEM", "GLD"}
     world.trader.send(d["id"])
     assert world.fake.held == {"XYZ": 5}
     assert world.trader.status()["managed"] == []                    # later purchases by hand stay yours
@@ -185,26 +185,26 @@ def test_the_budget_is_capped_at_the_account(world):
 
 def test_a_symbol_without_a_price_today_is_not_traded(world):
     world.trader.send(world.go()["id"])
-    world.fake.trade_time["AAA"] = world.now - timedelta(days=1)
+    world.fake.trade_time["EEM"] = world.now - timedelta(days=1)
     d = world.go()
-    assert "AAA" not in {o["symbol"] for o in d["orders"]} and "AAA" in d["notes"][0]
+    assert "EEM" not in {o["symbol"] for o in d["orders"]} and "EEM" in d["notes"][0]
 
 
 # ---------------------------------------------------------------- prices
 
 def test_prices_grow_and_are_replaced_after_a_split(world):
     world.go()
-    assert world.trader.store.last()["AAA"] == ("2026-12-29", 101.0)
+    assert world.trader.store.last()["EEM"] == ("2026-12-29", 101.0)
     world.fake.days.append("2026-12-30")
     for s, c in world.fake.closes.items():
         c.append(c[-1])
-    world.fake.closes["AAA"] = [c / 2 for c in world.fake.closes["AAA"]]
-    world.fake.price["AAA"] /= 2
+    world.fake.closes["EEM"] = [c / 2 for c in world.fake.closes["EEM"]]
+    world.fake.price["EEM"] /= 2
     world.now = world.fake.now = datetime(2026, 12, 31, 12, tzinfo=NY)
     world.go()
-    frames = world.trader.store.frames(["AAA", "BBB"], "2026-12-31")
+    frames = world.trader.store.frames(["EEM", "GLD"], "2026-12-31")
     assert len(frames["close"]) == 301
-    assert (frames["close"]["AAA"] == 50.5).all() and (frames["close"]["BBB"] == 102).all()
+    assert (frames["close"]["EEM"] == 50.5).all() and (frames["close"]["GLD"] == 102).all()
 
 
 def test_the_model_never_sees_todays_unfinished_bar(world):
@@ -212,7 +212,7 @@ def test_the_model_never_sees_todays_unfinished_bar(world):
     for c in world.fake.closes.values():
         c.append(999.0)
     assert "rows 300" in world.go()["printed"]
-    assert world.trader.store.last()["AAA"][0] == "2026-12-29"
+    assert world.trader.store.last()["EEM"][0] == "2026-12-29"
 
 
 # ---------------------------------------------------------------- models
@@ -356,3 +356,67 @@ def test_results_list_failures_and_report_bad_lines(tmp_path):
     assert [r["connected"] for r in found["results"]] == [None, "gru"]
     assert model_tests.latest(file, tmp_path) == {"gru.py": {"passed": False, "tested_on": "2027-01-02"}}
     assert model_tests.read(tmp_path / "none")["results"] == []
+
+
+# ---------------------------------------------------------------- the notebook lab
+
+def notebook(world, source):
+    from dashboard import lab
+    folder = world.folder / "notebooks"
+    folder.mkdir(exist_ok=True)
+    (folder / "_start.ipynb").write_text((lab.NOTEBOOKS / "_start.ipynb").read_text())
+    file = lab.create('Late "reversal"', folder)
+    if source is not None:
+        book = json.loads((folder / file).read_text())
+        for cell in book["cells"]:
+            if cell["cell_type"] == "code" and cell["source"].startswith(lab.MARK):
+                cell["source"] = source
+        (folder / file).write_text(json.dumps(book))
+    return lab.export(file, NAMES, folder, world.folder / "models")
+
+
+def test_the_starter_notebook_becomes_a_tradeable_model(world):
+    assert notebook(world, None) == "late_reversal"
+    book = (world.folder / "notebooks" / "late_reversal.ipynb").read_text()
+    assert "My model" not in book
+    world.fake.price["EEM"] = 90.0
+    d = world.trader.decide("late_reversal")
+    assert d["name"] == 'Late "reversal"' and d["when"] == "close" and d["orders"]
+    assert d["scores"][0] == ("EEM", pytest.approx(0.5))                     # half long, half short
+
+
+def test_a_trained_notebook_model_is_fitted_once_and_sees_1500_prices(world):
+    source = ("# MODEL\nclass Kept:\n    pass\nclass Model:\n    def fit(self, data):\n"
+              "        self.n, self.kept = len(data.close), Kept()\n"
+              "    def predict(self, data):\n        p = data.intraday['p15'], data.intraday['p1530']\n"
+              "        print('n', self.n, p[0].shape, float(p[0]['EEM'].iloc[-2]), float(p[1]['EEM'].iloc[-1]))\n"
+              "        return data.price\n")
+
+    notebook(world, source)
+    path = world.folder / "models" / "late_reversal.py"
+    path.write_text(path.read_text().replace("live(Model, data, __file__)",
+                                             f"live(Model, data, __file__, __import__('pathlib').Path({str(world.folder / 'fitted')!r}))"))
+    first, second = (world.trader.decide("late_reversal")["printed"] for _ in range(2))
+    assert "training" in first and "training" not in second
+    assert "n 300 (45, 5) 55.0 101.0" in first and "n 300" in second
+
+
+@pytest.mark.parametrize("source,message", [
+    ("x = 1", "exactly one cell"), ("# MODEL\nclass Model\n", "syntax error"),
+    ("# MODEL\nclass Net:\n    pass\n", "class called Model"),
+    ("# MODEL\nclass Model:\n    def predict(self, part):\n        return 1\n", "so far"),
+])
+def test_an_unusable_notebook_says_why(world, source, message):
+    from dashboard import lab
+    with pytest.raises(lab.LabError, match=message):
+        notebook(world, source)
+    assert not (world.folder / "models" / "late_reversal.py").exists()
+
+
+def test_export_never_replaces_a_hand_written_model(world):
+    from dashboard import lab
+    path = world.folder / "models" / "late_reversal.py"
+    path.write_text("mine = 1\n")
+    with pytest.raises(lab.LabError, match="left as it is"):
+        notebook(world, None)
+    assert path.read_text() == "mine = 1\n"

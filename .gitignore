@@ -39,3 +39,6 @@ env/
 *.onnx
 data/
 models/
+
+# Jupyter
+.ipynb_checkpoints/

@@ -20,12 +20,12 @@ from pathlib import Path
 from threading import Lock
 from urllib.parse import parse_qs, urlparse
 
-from dashboard import engine, model_tests, models
+from dashboard import engine, lab, model_tests, models
 from dashboard.alpaca import AlpacaError
 from dashboard.trader import FLAT, Refused, Trader
 
 PAGE = Path(__file__).with_name("index.html")
-SCRIPT = Path(__file__).with_name("trade.js")
+SCRIPTS = ("/trade.js", "/lab.js")
 MAX_BODY = 20_000
 
 
@@ -71,8 +71,8 @@ def respond(market, path: str, query: dict):
     """(status, content type, body) for one GET of the research pages."""
     if path == "/":
         return 200, "text/html; charset=utf-8", PAGE.read_bytes()
-    if path == "/trade.js":
-        return 200, "text/javascript; charset=utf-8", SCRIPT.read_bytes()
+    if path in SCRIPTS:
+        return 200, "text/javascript; charset=utf-8", PAGE.with_name(path[1:]).read_bytes()
     try:
         if path == "/api/overview":
             data = engine.overview(market, *params(query))
@@ -133,7 +133,26 @@ def trade_post(trader: Trader, path: str, body: dict):
     return None
 
 
-def serve(market, port: int, trader: Trader | None = None) -> ThreadingHTTPServer:
+def lab_get(space: lab.Workspace, path: str):
+    return space.status(model_tests.read()["results"]) if path == "/api/lab/status" else None
+
+
+def lab_post(space: lab.Workspace, path: str, body: dict):
+    name = str(body.get("name") or "")
+    if path == "/api/lab/setup":
+        space.install()
+        return {"ok": True}
+    if path == "/api/lab/new":
+        return {"file": lab.create(name, space.folder)}
+    if path == "/api/lab/open":
+        return {"url": space.open(name)}
+    if path == "/api/lab/export":
+        return {"id": lab.export(name, space.symbols, space.folder)}
+    return None
+
+
+def serve(market, port: int, trader: Trader | None = None,
+          space: lab.Workspace | None = None) -> ThreadingHTTPServer:
     """``market`` is an engine.Market, a Backtests holder or None."""
     lock = Lock()
     backtests = market if isinstance(market, Backtests) else Backtests(market)
@@ -159,13 +178,13 @@ def serve(market, port: int, trader: Trader | None = None) -> ThreadingHTTPServe
         def _json(self, status: int, data) -> None:
             self._reply(status, "application/json", json.dumps(data, allow_nan=False).encode())
 
-        def _trade(self, work, *args) -> None:
-            if trader is None:
-                self._json(404, {"error": "trading is not set up"})
+        def _part(self, part, work, *args) -> None:
+            if part is None:
+                self._json(404, {"error": "this part is not set up"})
                 return
             try:
-                data = work(trader, *args)
-            except (Refused, models.ModelError, ValueError, TypeError) as error:
+                data = work(part, *args)
+            except (Refused, models.ModelError, lab.LabError, ValueError, TypeError) as error:
                 self._json(400, {"error": str(error)})
             except AlpacaError as error:
                 self._json(502, {"error": f"Alpaca: {error}"})
@@ -180,7 +199,10 @@ def serve(market, port: int, trader: Trader | None = None) -> ThreadingHTTPServe
                 return
             query = parse_qs(url.query)
             if url.path.startswith("/api/trade/"):
-                self._trade(trade_get, url.path, query)
+                self._part(trader, trade_get, url.path, query)
+                return
+            if url.path.startswith("/api/lab/"):
+                self._part(space, lab_get, url.path)
                 return
             if backtests.market is None and url.path in ("/api/overview", "/api/strategy", "/api/paper"):
                 self._json(409, {"error": backtests.message, "busy": backtests.busy})
@@ -213,7 +235,10 @@ def serve(market, port: int, trader: Trader | None = None) -> ThreadingHTTPServe
                 backtests.start(download=True)
                 self._json(200, {"ok": True})
                 return
-            self._trade(trade_post, path, body)
+            if path.startswith("/api/lab/"):
+                self._part(space, lab_post, path, body)
+                return
+            self._part(trader, trade_post, path, body)
 
         def log_message(self, *args):
             pass
@@ -230,7 +255,7 @@ def main() -> None:
     trader = Trader(engine.DATA / "trading", list(engine.TICKERS) + engine.EXTRA)
     backtests = Backtests()
     try:
-        server = serve(backtests, args.port, trader)
+        server = serve(backtests, args.port, trader, lab.Workspace(lambda: trader.keys, engine.LAB_ETFS))
     except OSError:
         raise SystemExit(f"port {args.port} is in use: the dashboard may already be running at "
                          f"http://127.0.0.1:{args.port}")

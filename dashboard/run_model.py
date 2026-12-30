@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from dashboard.models import ROOT
 from dashboard.prices import FIELDS, PriceStore
 
 
@@ -21,6 +22,8 @@ class Data:
     price                            the latest price of each symbol
     now                              the current New York time
     close_now                        ``close`` with ``price`` added as today's row
+    intraday                         tables p15 and p1530: prices at 15:00 and 15:30 New York on
+                                     the last 45 days, today included (only with INTRADAY = True)
     """
 
     def __init__(self, job: dict):
@@ -30,6 +33,12 @@ class Data:
         self.price = pd.Series(job["prices"], dtype=float).reindex(job["symbols"])
         self.now = pd.Timestamp(job["now"]).tz_convert("America/New_York")
         self.session = pd.Timestamp(job["session"])
+        self.intraday = {}
+        for name, rows in (job.get("intraday") or {}).items():
+            # listed cell by cell, because pandas drops a day that has no prices yet
+            self.intraday[name] = pd.DataFrame(
+                [[prices.get(s) for s in job["symbols"]] for prices in rows.values()],
+                index=pd.to_datetime(list(rows)), columns=job["symbols"], dtype=float)
 
     @property
     def close_now(self) -> pd.DataFrame:
@@ -58,11 +67,11 @@ def check(values, symbols: list[str]) -> dict[str, float]:
 def main() -> None:
     job, answer = json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2])
     path = Path(job["file"])
-    root = path.resolve().parents[1]
-    sys.path[:0] = [str(root / "scripts"), str(path.parent)]
+    sys.path[:0] = [str(ROOT / "scripts"), str(path.parent)]
     try:
         spec = importlib.util.spec_from_file_location(f"trading_model_{path.stem}", path)
         module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module          # so that a trained model can be pickled
         spec.loader.exec_module(module)
         result = {"values": check(module.predict(Data(job)), job["symbols"])}
     except Exception as error:
