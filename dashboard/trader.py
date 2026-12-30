@@ -13,8 +13,9 @@ from pathlib import Path
 
 from dashboard import models
 from dashboard.alpaca import Alpaca, AlpacaError
-from dashboard.decide import clean_rules, plan, target_weights
+from dashboard.decide import clean_rules, plan, trading
 from dashboard.models import ModelError
+from dashboard.positions import positions
 from dashboard.prices import NY, PriceStore
 
 DECISION_MINUTES = 10           # a preview older than this must be made again
@@ -37,6 +38,20 @@ def number(value) -> float:
 def signed(position: dict) -> float:
     quantity = number(position["qty"])
     return -abs(quantity) if position.get("side") == "short" else quantity
+
+
+def one_sided(output: str, values: dict, weights: dict) -> list[str]:
+    """A warning when every prediction points the same way, which is a bet on the whole market."""
+    if output in ("scores", "weights") or len(values) < 2:
+        return []
+    if not weights:
+        return ["No prediction is strong enough to trade under these rules, so the plan is to hold cash."]
+    sides = {w > 0 for w in weights.values()}
+    if sides == {True}:
+        return ["The plan only buys, so it rises and falls with the whole market."]
+    if sides == {False}:
+        return ["The plan only sells short, so it loses money when the whole market rises."]
+    return []
 
 
 class Trader:
@@ -199,13 +214,16 @@ class Trader:
         raise Refused("there is no such model")
 
     def _rules(self, model: dict) -> dict:
-        return clean_rules(self.state["rules"].get(model["id"], {}), model["defaults"])
+        saved = dict(self.state["rules"].get(model["id"], {}))
+        # rules for another kind of prediction mean something else, so they are dropped
+        kind = saved.pop("output", model["output"] if model["output"] in ("scores", "weights") else None)
+        return clean_rules(saved if kind == model["output"] else {}, model["defaults"], model["output"])
 
     def set_rules(self, key: str, rules: dict) -> dict:
         model = self._model(key)
-        rules = clean_rules(rules, model["defaults"])
+        rules = clean_rules(rules, model["defaults"], model["output"])
         with self._guard:
-            self.state["rules"][key] = rules
+            self.state["rules"][key] = {**rules, "output": model["output"]}
             self._save()
         return rules
 
@@ -275,13 +293,16 @@ class Trader:
         if not flat:
             self._fresh(symbols, session)
             current = {s: p for s, p in prices.items() if s in symbols}
-            values, printed = models.run(
+            answer, printed = models.run(
                 model, self.store.path, session, self._now().isoformat(), current, self.model_folder,
                 intraday=self._intraday(symbols, session, current) if model["intraday"] else None)
-            weights = target_weights(values, output, rules)
+            values = answer["values"]
+            able = [s for s in symbols if s in prices or s in values]
+            weights = {s: float(w) for s, w in positions(values, output, able, trading(rules)).items()
+                       if abs(w) > 1e-9}
             # a weights model has already chosen; a missing score could have been the best one
             missing = [s for s in symbols if s not in prices and
-                       (output == "scores" or weights.get(s) or s in held)]
+                       (output != "weights" or weights.get(s) or s in held)]
             if missing:
                 notes.append(f"No trade yet today, so no price: {', '.join(missing)}")
             newest = day(trades["SPY"])
@@ -297,8 +318,11 @@ class Trader:
         result = plan(weights, prices, budget, held, managed, self._shortable)
         capped = [s for s, w in weights.items() if abs(abs(w) - rules["max_weight"]) < 1e-12
                   and rules["max_weight"] < 1]
-        if capped and output == "weights":
+        if capped and output != "scores":
             notes.append(f"Cut to the largest allowed position: {', '.join(capped)}")
+        if not flat and answer["prediction"]:       # from a notebook: show what it predicted
+            output, values = answer["prediction"]["output"], answer["prediction"]["values"]
+        notes += one_sided(output, values, weights)
         for row in result["rows"]:
             row["value"] = values.get(row["symbol"])
         decision = {"id": uuid.uuid4().hex[:12], "model": key, "name": name, "output": output,

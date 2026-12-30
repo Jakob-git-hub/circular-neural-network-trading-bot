@@ -15,9 +15,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from dashboard.positions import OUTPUTS
+
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "trading_models"
-OUTPUTS = ("scores", "weights")
 TIMEOUT = 300
 
 
@@ -46,7 +47,7 @@ def read(path: Path, standard: list[str]) -> dict:
         if "predict" not in functions:
             raise ModelError("the file has no predict(data) function")
         if info["output"] not in OUTPUTS:
-            raise ModelError('OUTPUT must be "scores" or "weights"')
+            raise ModelError(f"OUTPUT must be one of: {', '.join(OUTPUTS)}")
         if isinstance(info["symbols"], str):
             info["symbols"] = info["symbols"].split()
         info["symbols"] = sorted({str(s).upper() for s in info["symbols"]})
@@ -90,15 +91,15 @@ def create(name: str, folder: Path = FOLDER) -> str:
 
 
 def run(model: dict, database: Path, session: str, now: str, prices: dict[str, float],
-        folder: Path = FOLDER, timeout: int = TIMEOUT, intraday: dict | None = None) -> tuple[dict[str, float], str]:
-    """(value per symbol, what the model printed)."""
+        folder: Path = FOLDER, timeout: int = TIMEOUT, intraday: dict | None = None) -> tuple[dict, str]:
+    """({"values": number per symbol, "prediction": see run_model}, what the model printed)."""
     if model["error"]:
         raise ModelError(model["error"])
     with tempfile.TemporaryDirectory() as tmp:
         job, answer = Path(tmp) / "job.json", Path(tmp) / "answer.json"
         job.write_text(json.dumps({
             "file": str(folder / model["file"]), "database": str(database), "session": session,
-            "now": now, "symbols": model["symbols"], "prices": prices, "intraday": intraday}))
+            "now": now, "symbols": model["symbols"], "output": model["output"], "prices": prices, "intraday": intraday}))
         env = {k: v for k, v in os.environ.items() if not k.startswith("APCA_")}
         try:
             done = subprocess.run([sys.executable, "-m", "dashboard.run_model", str(job), str(answer)],
@@ -111,4 +112,4 @@ def run(model: dict, database: Path, session: str, now: str, prices: dict[str, f
         result = json.loads(answer.read_text())
     if "error" in result:
         raise ModelError(result["error"])
-    return result["values"], printed
+    return result, printed

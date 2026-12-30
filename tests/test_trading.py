@@ -13,7 +13,8 @@ import pytest
 
 from dashboard import alpaca, app, models
 from dashboard.alpaca import AlpacaError
-from dashboard.decide import clean_rules, plan, target_weights
+from dashboard.decide import clean_rules, plan, trading
+from dashboard.positions import positions
 from dashboard.prices import NY
 from dashboard.trader import FLAT, Refused, Trader
 from tests.fake_alpaca import FakeAlpaca
@@ -62,6 +63,10 @@ def world(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------- arithmetic
+
+def target_weights(values, output, rules):
+    return {s: w for s, w in positions(values, output, settings=trading(rules)).items() if w}
+
 
 def test_scores_become_weights():
     scores = {"A": 3.0, "B": 2.0, "C": -1.0, "D": -4.0}
@@ -222,7 +227,7 @@ def test_the_model_never_sees_todays_unfinished_bar(world):
     ("x = 1\n", "no predict"),
     ("SYMBOLS = 'SPY'\ndef predict(data):\n    return 1/0\n", "ZeroDivisionError.*line 3"),
     ("SYMBOLS = 'SPY'\ndef predict(data):\n    return {'ZZZ': 1}\n", "not in SYMBOLS: ZZZ"),
-    ("SYMBOLS = 'SPY'\ndef predict(data):\n    return {'SPY': float('nan')}\n", "no numbers"),
+    ("SYMBOLS = 'SPY'\ndef predict(data):\n    return {'SPY': float('nan')}\n", "no predictions"),
     ("SYMBOLS = 'SPY'\ndef predict(data):\n    return 5\n", "must return"),
     ("SYMBOLS = 'SPY'\nimport os\ndef predict(data):\n    os._exit(3)\n", "without an answer"),
 ])
@@ -249,7 +254,7 @@ def test_the_included_models_are_valid():
     found = models.find(["SPY"])
     assert {m["id"] for m in found} >= {"reversal_1530", "trend_10"} and not any(m["error"] for m in found)
     for m in found:
-        clean_rules({}, m["defaults"])
+        clean_rules({}, m["defaults"], m["output"])
 
 
 # ---------------------------------------------------------------- automatic trading
@@ -382,7 +387,10 @@ def test_the_starter_notebook_becomes_a_tradeable_model(world):
     world.fake.price["EEM"] = 90.0
     d = world.trader.decide("late_reversal")
     assert d["name"] == 'Late "reversal"' and d["when"] == "close" and d["orders"]
-    assert d["scores"][0] == ("EEM", pytest.approx(0.5))                     # half long, half short
+    # the notebook only says up or down; the trader gave each of the 5 ETFs a fifth
+    assert d["output"] == "up_down" and dict(d["scores"]) == {n: 1.0 if n == "EEM" else -1.0 for n in NAMES}
+    weights = {r["symbol"]: r["weight"] for r in d["rows"]}
+    assert weights == {n: pytest.approx(0.2 if n == "EEM" else -0.2) for n in NAMES}
 
 
 def test_a_trained_notebook_model_is_fitted_once_and_sees_1500_prices(world):
@@ -405,6 +413,7 @@ def test_a_trained_notebook_model_is_fitted_once_and_sees_1500_prices(world):
     ("x = 1", "exactly one cell"), ("# MODEL\nclass Model\n", "syntax error"),
     ("# MODEL\nclass Net:\n    pass\n", "class called Model"),
     ("# MODEL\nclass Model:\n    def predict(self, part):\n        return 1\n", "so far"),
+    ("# MODEL\nclass Model:\n    output = 'updown'\n    def predict(self, data):\n        return 1\n", "must be one of"),
 ])
 def test_an_unusable_notebook_says_why(world, source, message):
     from dashboard import lab
@@ -429,3 +438,43 @@ def test_a_web_page_as_an_answer_is_not_shown_to_the_user():
         with pytest.raises(AlpacaError) as error:
             client.latest_trades(["SPY"])
         assert words in str(error.value) and "<" not in str(error.value)
+
+
+# ---------------------------------------------------------------- kinds of prediction
+
+def predicting(world, output, values):
+    world.model({}, extra=f"OUTPUT = {output!r}\ndef predict(data):\n    return {values!r}\n")
+    world.trader.state["rules"].clear()
+
+
+def test_an_up_down_model_is_traded_by_the_built_in_trader(world):
+    predicting(world, "up_down", {"EEM": "up", "GLD": "down"})
+    d = world.trader.decide("test")
+    assert {r["symbol"]: r["weight"] for r in d["rows"] if r["weight"]} == {"EEM": 0.2, "GLD": -0.2}
+    assert {o["symbol"]: o["side"] for o in d["orders"]} == {"EEM": "buy", "GLD": "sell"}
+    world.trader.set_rules("test", {"falls": "cash"})
+    d = world.trader.decide("test")
+    assert [o["symbol"] for o in d["orders"]] == ["EEM"] and any("only buys" in n for n in d["notes"])
+
+
+def test_rules_of_another_kind_of_prediction_are_dropped(world):
+    world.trader.set_rules("test", {"buy_above": 0.0, "budget": 20000})
+    world.model({}, extra="OUTPUT = 'probability'\ndef predict(data):\n    return {'EEM': 0.6, 'GLD': 0.45}\n")
+    model = [m for m in world.trader.models() if m["id"] == "test"][0]
+    assert not model["error"] and model["rules"]["buy_above"] == 0.5
+    d = world.trader.decide("test")
+    assert {r["symbol"]: round(r["weight"], 3) for r in d["rows"]} == {"EEM": 0.25, "GLD": -0.25}
+    assert any("largest allowed position" in n for n in d["notes"])
+
+
+def test_an_unclear_prediction_is_explained_and_not_traded(world):
+    predicting(world, "up_down", {"EEM": 1, "GLD": 0})
+    with pytest.raises(models.ModelError, match="could mean"):
+        world.trader.decide("test")
+    assert world.fake.orders == []
+
+
+def test_nothing_strong_enough_means_cash(world):
+    predicting(world, "expected_return", {"EEM": 0.0001, "GLD": 0.0})
+    d = world.trader.decide("test")
+    assert d["orders"] == [] and any("hold cash" in n for n in d["notes"])

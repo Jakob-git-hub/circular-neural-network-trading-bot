@@ -3,8 +3,8 @@
 1. Copy this file in the same folder, or use "Add a model" in the dashboard.
 2. Fill in predict(). It appears in the dashboard's list straight away.
 
-The dashboard turns what predict() returns into trades, using the budget and
-rules you set there. This file never has to know about orders.
+This file only predicts. The dashboard's built-in trader (dashboard/positions.py)
+decides what to buy and sell, using the budget and rules you set there.
 """
 
 import pandas as pd
@@ -12,16 +12,20 @@ import pandas as pd
 NAME = "My model"
 DESCRIPTION = "One line on what it does."
 
-# "scores":  higher means you expect it to do better. The dashboard picks the trades.
-# "weights": the share of the budget to hold in each symbol; negative sells short.
-OUTPUT = "scores"
+# What predict() returns for each symbol:
+#   "up_down"          True or False, "up" or "down", or 1 or -1
+#   "probability"      the chance of rising, 0 to 1
+#   "expected_return"  the return you expect, as a fraction: 0.01 is 1%
+#   "scores"           any number; higher means you expect it to do better
+#   "weights"          the share of the budget to hold; negative sells short
+OUTPUT = "up_down"
 
 # Which symbols to load. Delete this line to get the project's 77 ETFs.
 SYMBOLS = "SPY QQQ IWM EFA EEM TLT IEF GLD"
 
 
 def predict(data) -> pd.Series:
-    """Return one number per symbol. Leave a symbol out if there is no opinion.
+    """Return one prediction per symbol. Leave a symbol out if there is none.
 
     data.close, data.open, data.high, data.low, data.volume
         tables of finished days since 2016: dates down, symbols across
@@ -41,5 +45,6 @@ def predict(data) -> pd.Series:
 
     Install what it needs once with:  .venv/bin/pip install torch
     """
-    # Placeholder: the return over the last 20 days. Replace it with your model.
-    return data.close_now.iloc[-1] / data.close_now.iloc[-21] - 1
+    # Placeholder: what rose over the last 20 days goes up. Replace it with your model.
+    change = (data.close_now.iloc[-1] / data.close_now.iloc[-21] - 1).dropna()
+    return change > 0

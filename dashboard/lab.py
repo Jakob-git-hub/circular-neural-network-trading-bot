@@ -26,6 +26,7 @@ from pathlib import Path
 
 from dashboard import models
 from dashboard.models import ROOT, ModelError
+from dashboard.positions import OUTPUTS
 
 NOTEBOOKS = ROOT / "notebooks"
 NEEDS = Path(__file__).with_name("requirements-lab.txt")
@@ -61,6 +62,11 @@ def model_cell(path: Path) -> str:
     if "predict" not in methods or [a.arg for a in methods["predict"].args.args][1:] != ["data"]:
         raise LabError("only a Model with predict(self, data) can be traded so far. PyTorch and "
                        "scikit-learn models can be tested, but not traded from here yet")
+    for node in classes[-1].body:
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "output":
+            kind = getattr(node.value, "value", None)
+            if kind not in OUTPUTS:
+                raise LabError(f"the Model's output must be one of: {', '.join(OUTPUTS)}")
     return found[0]
 
 
@@ -80,7 +86,7 @@ def export(notebook: str, symbols: list[str], folder: Path = NOTEBOOKS,
         f"NAME = {json.dumps(title, ensure_ascii=False)}\n"
         f'DESCRIPTION = "From the notebook {path.name}."\n'
         'OUTPUT = "weights"\n'
-        'DEFAULTS = {"when": "close", "budget": 50000}\n'
+        'DEFAULTS = {"when": "close", "budget": 50000, "max_weight": 0.5}\n'
         f"SYMBOLS = {json.dumps(' '.join(symbols))}\n"
         f"INTRADAY = {'intraday' in source}\n\n"            # takes some 20 seconds, so only if used
         f"{source.rstrip()}\n\n\n"

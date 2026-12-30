@@ -1,7 +1,8 @@
 """Runs a model that was exported from a notebook, training it when needed.
 
-Its scores become the same positions as in the standard test (trading_lab): long
-and short the 30 most traded ETFs, in proportion to the score.
+Its predictions become the same positions as in the standard test (trading_lab):
+dashboard/positions.py decides on the 30 most traded ETFs, with the kind of
+prediction and the settings that the model's class names.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 
 from dashboard.models import ROOT
+from dashboard.positions import positions, read
 
 FITTED = ROOT / "data" / "trading" / "fitted"
 REFIT_DAYS = 730                                # the standard test refits every two years
@@ -32,14 +34,13 @@ def most_traded(data) -> list[str]:
     return sorted(mask.index[mask])
 
 
-def book(scores, data) -> pd.Series:
-    """Weights from scores; higher is bought."""
-    from fast_executable import reversal_book
-
-    names = most_traded(data)
-    scores = pd.Series(scores, dtype=float).reindex(names).where(data.price.reindex(names).notna())
-    low_is_bought = -scores.to_frame().T
-    return reversal_book(low_is_bought, low_is_bought.notna()).iloc[0]
+def book(prediction, data, output: str = "scores", settings: dict | None = None) -> pd.Series:
+    """Weights for the most traded ETFs that have a price today."""
+    names = [t for t in most_traded(data) if data.price.get(t, float("nan")) > 0]
+    weights = positions(prediction, output, names, settings)
+    seen = read(prediction, output, names).dropna()
+    weights.attrs["prediction"] = {"output": output, "values": {k: float(v) for k, v in seen.items()}}
+    return weights
 
 
 def live(model_class, data, file: str, folder: Path = FITTED):
@@ -63,4 +64,5 @@ def live(model_class, data, file: str, folder: Path = FITTED):
             draft.write_bytes(pickle.dumps({"code": code, "session": str(data.session.date()),
                                             "state": model.__dict__}))
             draft.replace(path)
-    return book(model.predict(data), data)
+    return book(model.predict(data), data, getattr(model, "output", "scores"),
+                getattr(model, "settings", None))

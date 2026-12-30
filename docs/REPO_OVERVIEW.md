@@ -605,10 +605,15 @@ computer only.
 **Trade** connects models to an Alpaca paper account.
 
 - `trading_models/*.py` holds the models: one file, one `predict(data)` that
-  returns a number per symbol. `_template.py` explains the inputs. Files are run
+  returns a prediction per symbol. `_template.py` explains the inputs. Files are run
   in a separate process each time, so edits need no restart.
-- `OUTPUT = "scores"` lets the dashboard pick trades (best N, best and worst N,
-  or sized by score); `"weights"` are used as shares of the budget.
+- A model only predicts; `dashboard/positions.py`, the built-in trader, decides
+  the positions. The standard test is meant to call the same function. `OUTPUT`
+  (in a notebook: `output` in the class) names the kind of prediction:
+  `"up_down"`, `"probability"`, `"expected_return"`, `"scores"` or `"weights"`.
+  The rule for each is in the docstring of `positions()`. All "up" means fully
+  bought; `falls = "cash"` holds cash instead of selling short. A wrong or
+  unclear prediction, such as 0 for up or down, stops with an error.
 - A preview shows every order. Sending is refused if the market is closed, the
   preview is over 10 minutes old, orders are still open or positions changed.
 - Orders are whole-share market orders, now or in the closing auction (accepted
