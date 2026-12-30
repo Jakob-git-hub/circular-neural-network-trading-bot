@@ -261,3 +261,62 @@ def test_tensorflow_datasets(lab, tmp_path):
             return pd.Series(self.net.predict_on_batch(x)[:, 0], tickers)
 
     assert np.isfinite(lab.check(Keras()))
+
+
+def test_the_built_in_trader_acts_on_every_kind_of_prediction(lab, capsys):
+    from dashboard.positions import positions
+
+    class Rule:
+        def __init__(self, output, make, **settings):
+            self.output, self.make = output, make
+            if settings:
+                self.settings = settings
+
+        def predict(self, data):
+            return self.make((data.price / data.close.iloc[-1] - 1).dropna())
+
+    made = {o: lab.test(Rule(o, f, **k), o, save=False, show=False) for o, f, k in (
+        ("up_down", lambda m: m < 0, {}),
+        ("probability", lambda m: (0.5 - m).clip(0, 1), {}),
+        ("expected_return", lambda m: -m / 10, {"falls": "cash"}),
+        ("weights", lambda m: (-m).clip(-0.02, 0.02), {}))}
+    assert {k: v["output"] for k, v in made.items()} == {k: k for k in made}
+    assert made["expected_return"]["settings"]["falls"] == "cash"
+    assert len({v["stats"]["sharpe"] for v in made.values()}) == 4
+    json.dumps(made, allow_nan=False)
+
+    # one day by hand: the same trader, on the day's 30 tradable ETFs
+    days, etfs = lab.dates[[900]], lab.tickers[:lab.n_etf]
+    mask = store.universe(lab.data)[etfs] & lab.valid[:, :lab.n_etf]
+    calls = np.full((len(lab.dates), lab.n_etf), -1.0)
+    calls[:, ::2] = 1
+    w = lab._weights(calls, days, mask, "up_down", None).iloc[0]
+    names = list(mask.columns[mask.iloc[900]])
+    assert len(names) == 30 and w[w != 0].abs().round(9).eq(round(1 / 30, 9)).all()
+    pd.testing.assert_series_equal(w[names], positions(pd.Series(calls[900], etfs), "up_down", names),
+                                   check_names=False)
+
+    lab.check(Rule("up_down", lambda m: m < 0))
+    assert "right up/down calls" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="could mean"):
+        lab.check(Rule("up_down", lambda m: m * 0))
+    with pytest.raises(ValueError, match="unknown setting"):
+        lab.test(Rule("up_down", lambda m: m < 0, fall="cash"), "typo")
+
+
+def test_a_trained_model_can_call_up_or_down(lab):
+    class Mine:
+        output = "up_down"
+
+        def fit(self, train, stop, seed):
+            self.flip = -1 if seed == 2 else 1             # two of three seeds agree
+
+        def predict(self, part):
+            return np.where(part.last()[:, 0] < 0, 1, -1) * self.flip
+
+    class Same(Mine):
+        def fit(self, train, stop, seed):
+            self.flip = 1
+
+    a, b = (lab.test(m, "Mine", save=False, show=False) for m in (Mine, Same))
+    assert a["output"] == "up_down" and a["stats"] == b["stats"]
