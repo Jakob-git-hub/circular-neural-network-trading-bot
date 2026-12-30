@@ -370,6 +370,7 @@ def notebook(world, source):
     folder = world.folder / "notebooks"
     folder.mkdir(exist_ok=True)
     (folder / "_start.ipynb").write_text((lab.NOTEBOOKS / "_start.ipynb").read_text())
+    (folder / "late_reversal.ipynb").unlink(missing_ok=True)
     file = lab.create('Late "reversal"', folder)
     if source is not None:
         book = json.loads((folder / file).read_text())
@@ -407,6 +408,67 @@ def test_a_trained_notebook_model_is_fitted_once_and_sees_1500_prices(world):
     first, second = (world.trader.decide("late_reversal")["printed"] for _ in range(2))
     assert "training" in first and "training" not in second
     assert "n 300 (45, 5) 55.0 101.0" in first and "n 300" in second
+
+
+def keeping_fitted(world, source):
+    """A notebook model that keeps its training next to the test's other files."""
+    notebook(world, source)
+    path = world.folder / "models" / "late_reversal.py"
+    path.write_text(path.read_text().replace("live(Model, data, __file__)",
+        f"live(Model, data, __file__, __import__('pathlib').Path({str(world.folder / 'fitted')!r}))"))
+
+
+def test_a_model_that_cannot_be_saved_still_trades(world):
+    keeping_fitted(world, "# MODEL\nclass Model:\n    def fit(self, data):\n"
+                   "        self.rule = lambda price: price\n"
+                   "    def predict(self, data):\n        return self.rule(data.price)\n")
+    for _ in range(2):
+        d = world.trader.decide("late_reversal")
+        assert d["orders"] and "could not be saved" in d["printed"]
+
+
+def test_a_saved_training_that_cannot_be_loaded_is_redone(world):
+    keeping_fitted(world, "# MODEL\nclass Model:\n    def fit(self, data):\n        self.n = 1\n"
+                   "    def predict(self, data):\n        return data.price * self.n\n")
+    world.trader.decide("late_reversal")
+    (world.folder / "fitted" / "late_reversal.pickle").write_bytes(b"damaged")
+    d = world.trader.decide("late_reversal")
+    assert d["orders"] and "could not be loaded" in d["printed"] and "training" in d["printed"]
+
+
+def test_a_keras_model_with_its_own_layer_is_trained_once(world):
+    pytest.importorskip("tensorflow")
+    keeping_fitted(world, """# MODEL
+import pandas as pd
+import tensorflow as tf
+from trading_lab import rolling_dataset, latest_windows
+
+
+class Ring(tf.keras.layers.Layer):
+    def call(self, x):
+        return tf.reduce_mean(x, axis=1)
+
+
+class Model:
+    def fit(self, data):
+        self.net = tf.keras.Sequential([tf.keras.Input((20, 1)), Ring(), tf.keras.layers.Dense(1)])
+        self.net.compile("adam", "mse")
+        self.net.fit(rolling_dataset(data), epochs=1, verbose=0)
+
+    def predict(self, data):
+        tickers, x = latest_windows(data)
+        return pd.Series(self.net.predict(x, verbose=0)[:, 0], tickers)
+""")
+    first, second = (world.trader.decide("late_reversal")["printed"] for _ in range(2))
+    assert "training" in first and "training" not in second and "could not" not in second
+
+
+def test_only_a_model_that_trains_gets_the_long_time_limit(world):
+    from dashboard import models
+    for source, trains in (("    def fit(self, data):\n        pass\n", True), ("", False)):
+        keeping_fitted(world, "# MODEL\nclass Model:\n" + source +
+                       "    def predict(self, data):\n        return data.price\n")
+        assert models.read(world.folder / "models" / "late_reversal.py", NAMES)["trains"] is trains
 
 
 @pytest.mark.parametrize("source,message", [

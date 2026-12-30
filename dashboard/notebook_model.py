@@ -7,8 +7,10 @@ prediction and the settings that the model's class names.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import pickle
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -43,6 +45,45 @@ def book(prediction, data, output: str = "scores", settings: dict | None = None)
     return weights
 
 
+def own_objects(model_class):
+    """Lets Keras rebuild the layers, models and losses that the notebook cell defines."""
+    keras, module = sys.modules.get("keras"), sys.modules.get(model_class.__module__)
+    if keras is None or module is None:
+        return contextlib.nullcontext()
+    return keras.utils.custom_object_scope(
+        {name: value for name, value in vars(module).items() if callable(value)})
+
+
+def restore(model, path: Path, code: str, session) -> bool:
+    """Put back what an earlier fit learned. False if the model has to be trained."""
+    if not path.exists():
+        return False
+    try:
+        with own_objects(type(model)):
+            saved = pickle.loads(path.read_bytes())                  # written by keep() only
+    except Exception as error:
+        print(f"the trained model could not be loaded: {type(error).__name__}: {str(error)[:200]}")
+        return False
+    if saved["code"] != code or not 0 <= (session - pd.Timestamp(saved["session"])).days < REFIT_DAYS:
+        return False
+    model.__dict__.update(saved["state"])
+    return True
+
+
+def keep(model, path: Path, code: str, session) -> None:
+    """Save what fit learned. A model that cannot be saved still trades."""
+    try:
+        data = pickle.dumps({"code": code, "session": str(session.date()), "state": model.__dict__})
+    except Exception as error:
+        print("the trained model could not be saved, so it is trained again every time: "
+              f"{type(error).__name__}: {str(error)[:200]}")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_suffix(".tmp")
+    draft.write_bytes(data)
+    draft.replace(path)
+
+
 def live(model_class, data, file: str, folder: Path = FITTED):
     """Weights from ``model_class().predict(data)``; a model with fit(data) is trained first and kept.
 
@@ -52,17 +93,9 @@ def live(model_class, data, file: str, folder: Path = FITTED):
     if hasattr(model, "fit"):
         path = folder / f"{Path(file).stem}.pickle"
         code = hashlib.sha256(Path(file).read_bytes()).hexdigest()
-        saved = pickle.loads(path.read_bytes()) if path.exists() else None    # written below only
-        age = None if saved is None else (data.session - pd.Timestamp(saved["session"])).days
-        if saved and saved["code"] == code and 0 <= age < REFIT_DAYS:
-            model.__dict__.update(saved["state"])
-        else:
+        if not restore(model, path, code, data.session):
             print("training the model on all data until today")
             model.fit(data)
-            folder.mkdir(parents=True, exist_ok=True)
-            draft = path.with_suffix(".tmp")
-            draft.write_bytes(pickle.dumps({"code": code, "session": str(data.session.date()),
-                                            "state": model.__dict__}))
-            draft.replace(path)
+            keep(model, path, code, data.session)
     return book(model.predict(data), data, getattr(model, "output", "scores"),
                 getattr(model, "settings", None))
