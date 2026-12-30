@@ -30,7 +30,7 @@ def test_costs_only_lower_returns(market):
 
 def test_every_page_is_json_and_bad_input_is_refused(market):
     query = {"cost": ["1"], "start": ["2020-01-01"]}
-    for path in ("/api/overview", "/api/paper", "/api/notes"):
+    for path in ("/api/overview", "/api/paper", "/api/notes", "/api/tests"):
         status, _, body = app.respond(market, path, query)
         assert status == 200 and json.loads(body), path
     status, _, body = app.respond(market, "/api/strategy", query | {"id": ["rev_open"]})
