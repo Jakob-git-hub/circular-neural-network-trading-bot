@@ -172,3 +172,41 @@ def test_a_day_of_afternoon_prices_follows_pages():
     assert out.to_dict("records") == [{"ticker": "SPY", "p15": 1.0, "p1530": 2.0,
                                        "date": "2024-07-01"}]
     assert trading_lab.stats(pd.Series([-0.1, 0.0, 0.05]))["drawdown"] == -0.1
+
+
+def test_https_is_verified_without_system_certificates(monkeypatch):
+    import ssl
+
+    import certificates
+
+    empty = lambda: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)     # as python.org's on a Mac
+    monkeypatch.setattr(ssl, "create_default_context", empty)
+    certificates.context.cache_clear()
+    made = certificates.context()
+    certificates.context.cache_clear()
+    assert made.verify_mode == ssl.CERT_REQUIRED and made.check_hostname
+    assert empty().cert_store_stats()["x509_ca"] == 0 < made.cert_store_stats()["x509_ca"]
+
+
+def test_dropped_connections_are_retried_but_bad_certificates_are_not(monkeypatch):
+    import io
+    import ssl
+    import urllib.error
+
+    import alpaca_spreads
+
+    monkeypatch.setattr(alpaca_spreads.time, "sleep", lambda s: None)
+    answers = [urllib.error.URLError("reset"), TimeoutError(), io.BytesIO(b'{"ok": 1}')]
+
+    def urlopen(*args, **kwargs):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(alpaca_spreads.urllib.request, "urlopen", urlopen)
+    assert alpaca_spreads.get_json(alpaca_spreads.BASE + "/x") == {"ok": 1}
+    answers[:] = [urllib.error.URLError(ssl.SSLCertVerificationError("no issuer")), None]
+    with pytest.raises(urllib.error.URLError):
+        alpaca_spreads.get_json(alpaca_spreads.BASE + "/x")
+    assert len(answers) == 1

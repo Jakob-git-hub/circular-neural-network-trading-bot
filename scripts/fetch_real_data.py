@@ -19,6 +19,10 @@ from pathlib import Path
 
 import pandas as pd
 
+sys.path[:0] = [str(Path(__file__).resolve().parent)]
+
+from certificates import context
+
 BUCKET = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision"
 COLUMNS = ["open", "high", "low", "close", "volume"]
 
@@ -30,7 +34,7 @@ def binance_daily(symbol: str, first: int = 2018, last: int = 2025) -> pd.DataFr
             name = f"{symbol}-1d-{year}-{month:02d}.zip"
             url = f"{BUCKET}/data/spot/monthly/klines/{symbol}/1d/{name}"
             try:
-                raw = urllib.request.urlopen(url, timeout=30).read()
+                raw = urllib.request.urlopen(url, timeout=30, context=context()).read()
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:
                     continue
