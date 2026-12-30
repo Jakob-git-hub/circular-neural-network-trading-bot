@@ -21,7 +21,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent)]
 
 from fast_executable import liquid_mask, reversal_book, run
 from fast_strategies import summarise
-from fetch_massive import bars, get_json
+from fetch_massive import bars, get_json, trading_date
 
 PAUSE = 12.5            # seconds between requests: the free plan allows 5 a minute
 
@@ -49,15 +49,19 @@ def panels(tickers: list[str], start: str, end: str, cache: Path):
         half = cached(cache / f"{t}_30m.csv",
                       lambda: bars(t, "minute", start, end, 30, fetch=slow_fetch))
         late = half[half.index.strftime("%H:%M") == "15:30"]
-        close[t] = day["close"].set_axis(day.index.tz_localize(None).normalize())
+        close[t] = day["close"].set_axis(trading_date(day.index))
         at_1530[t] = late["open"].set_axis(late.index.tz_localize(None).normalize())
         print(f"{n}/{len(tickers)} {t}: {len(day)} days", flush=True)
     return pd.DataFrame(close), pd.DataFrame(at_1530)
 
 
-def evaluate(close: pd.DataFrame, at_1530: pd.DataFrame, mask: pd.DataFrame):
+def evaluate(close: pd.DataFrame, at_1530: pd.DataFrame, mask: pd.DataFrame,
+             prior: pd.DataFrame | None = None):
+    """``close`` earns the returns; ``prior`` must be on the same price basis as
+    ``at_1530`` (default: ``close``), or dividend adjustments leak into the signal."""
     days = at_1530.index.intersection(close.index).intersection(mask.index)
-    move = at_1530.loc[days] / close.shift(1).loc[days] - 1.0
+    base = close if prior is None else prior.reindex(close.index)[close.columns]
+    move = at_1530.loc[days] / base.shift(1).loc[days] - 1.0
     gross, traded = run(reversal_book(move, mask.loc[days, move.columns]),
                         close.pct_change(fill_method=None).loc[days])
     return gross.iloc[1:], traded.iloc[1:]
@@ -91,12 +95,15 @@ def main() -> None:
     close, at_1530 = panels(tickers, args.start, args.end, args.cache)
 
     y_day = panel.pivot(index="date", columns="ticker", values="close")[tickers]
-    _, y_1530 = yahoo_panels(tickers)
+    y_hourly, y_1530 = yahoo_panels(tickers)
     shared = (at_1530.dropna(how="all").index.intersection(y_1530.index)
-              .intersection(y_day.index).intersection(mask.index))
+              .intersection(y_day.index).intersection(mask.index)
+              .intersection(close.index))
     rows = {}
-    for name, (c, p) in {"Massive": (close, at_1530), "Yahoo": (y_day, y_1530)}.items():
-        gross, traded = evaluate(c.loc[shared], p.reindex(shared)[tickers], mask[tickers])
+    sources = {"Massive": (close, at_1530, None), "Yahoo": (y_day, y_1530, y_hourly)}
+    for name, (c, p, prior) in sources.items():
+        gross, traded = evaluate(c.loc[shared], p.reindex(shared)[tickers], mask[tickers],
+                                 prior)
         rows[name] = summarise(gross, traded)
     print(f"\n{shared[0]:%Y-%m-%d} to {shared[-1]:%Y-%m-%d}, {len(shared) - 1} shared days, "
           f"{len(tickers)} tickers used")

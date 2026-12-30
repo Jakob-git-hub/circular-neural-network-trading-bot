@@ -41,9 +41,18 @@ def get_json(url: str, tries: int = 6, wait: float = 15.0) -> dict:
     raise RuntimeError("unreachable")
 
 
+def trading_date(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """The session a daily bar belongs to: the UTC date of its time stamp.
+
+    Massive stamps daily bars at 00:00 New York time or at 02:00 UTC, which is
+    the previous evening in New York, so the local date can be a day early.
+    """
+    return index.tz_convert("UTC").tz_localize(None).normalize()
+
+
 def bars(ticker: str, span: str, start: str, end: str, multiplier: int = 1,
          fetch=get_json) -> pd.DataFrame:
-    """All bars of one ticker, indexed by New York bar start."""
+    """All bars of one ticker, indexed by New York bar start (daily: by date)."""
     url = (f"{BASE}/v2/aggs/ticker/{ticker}/range/{multiplier}/{span}/{start}/{end}"
            "?adjusted=true&sort=asc&limit=50000")
     rows = []
@@ -55,8 +64,10 @@ def bars(ticker: str, span: str, start: str, end: str, multiplier: int = 1,
         raise SystemExit(f"no bars for {ticker}; check the dates and what your plan includes")
     frame = pd.DataFrame(rows)
     index = pd.to_datetime(frame["t"], unit="ms", utc=True).dt.tz_convert("America/New_York")
-    return frame.rename(columns=FIELDS)[list(FIELDS.values())].set_axis(
-        pd.DatetimeIndex(index, name="time"))
+    index = pd.DatetimeIndex(index, name="time")
+    if span == "day":
+        index = trading_date(index)
+    return frame.rename(columns=FIELDS)[list(FIELDS.values())].set_axis(index)
 
 
 def main() -> None:

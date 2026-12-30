@@ -41,9 +41,11 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/fast_strategies.py` | Short-horizon rules and their break-even costs |
 | `scripts/fast_executable.py` | Daily reversal as it could be traded |
 | `scripts/paper_reversal.py` | Daily forward log of the reversal |
+| `scripts/fetch_massive.py`, `massive_reversal.py` | Second data source and cross-check |
+| `scripts/alpaca_spreads.py` | Bid/ask spread check (needs Alpaca keys) |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 59 smoke and regression tests |
+| `tests/` | 66 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -90,7 +92,7 @@ real data. Neither is listed as a requirement. The experiment scripts write to
 
 ## State
 
-- All 59 tests pass (run 2026-12-28). The other docs still say 11.
+- All 66 tests pass (run 2026-12-28). The other docs still say 11.
 - No demonstrated edge. The default synthetic data is essentially noise, and the
   review reports that the network does not beat simple baselines on the
   stronger-signal data. Those figures were not re-run for this overview.
@@ -533,6 +535,21 @@ run. Next-open trading, break-even cost in bp (Sharpe at 1 bp):
   Sharpe at 1 bp is **lower in 2017-2026**; the gain is from taking more risk on
   high-return days. `paper_reversal.py score` reports it next to the current
   rule, which is unchanged.
+
+### Second data source: Massive
+
+`scripts/massive_reversal.py` reruns the 15:30 reversal on Massive (formerly
+Polygon.io) bars. 491 shared days, 2025-01 to 2026-12, Sharpe ratio:
+
+| Prices | 0 bp | 1 bp | 2 bp | Break-even |
+|---|---|---|---|---|
+| Massive | 0.72 | 0.42 | 0.13 | 2.5 bp |
+| Yahoo | 0.75 | 0.45 | 0.16 | 2.6 bp |
+
+The result is not a quirk of one vendor. It does not make it significant: two
+years is too short, and both show the same market days. The free Massive plan
+has two years of bars and no bid/ask quotes. Its daily bars must be dated by UTC
+date (`fetch_massive.trading_date`).
 
 ## Paper trading
 

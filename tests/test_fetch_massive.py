@@ -1,5 +1,6 @@
 """The Massive downloader, without the network."""
 
+import pandas as pd
 import pytest
 
 from scripts.fetch_massive import BASE, bars, get_json
@@ -31,3 +32,24 @@ def test_reversal_fills_at_the_close_and_earns_the_next_day():
     gross, traded = evaluate(close, at_1530, close.notna())
     assert gross.tolist() == pytest.approx([0.0, 0.05])   # bought A on day 2
     assert traded.tolist() == pytest.approx([0.0, 1.0])
+
+
+def test_daily_bars_are_dated_by_session():
+    bar = lambda stamp: {"t": int(pd.Timestamp(stamp).timestamp() * 1000),
+                         "o": 1, "h": 1, "l": 1, "c": 1, "v": 1}
+    stamps = ["2026-12-04T05:00Z", "2026-12-07T02:00Z"]     # Friday, then Monday
+    frame = bars("SPY", "day", "a", "b", fetch=lambda url: {"results": [bar(s) for s in stamps]})
+    assert [str(d.date()) for d in frame.index] == ["2026-12-04", "2026-12-07"]
+
+
+def test_signal_uses_the_price_basis_of_the_1530_price():
+    from scripts.massive_reversal import evaluate
+
+    days = pd.bdate_range("2026-01-05", periods=3)
+    raw = pd.DataFrame({"A": [100, 100, 100.0], "B": [100, 100, 100.0]}, index=days)
+    adjusted = raw * [0.95, 1.0]                      # A has paid dividends since
+    at_1530 = pd.DataFrame({"A": [100, 99, 100.0], "B": [100, 101, 100.0]}, index=days)
+    _, traded = evaluate(adjusted, at_1530, raw.notna(), prior=raw)
+    assert traded.tolist() == pytest.approx([0.0, 1.0])     # only B and A on day 2
+    move = at_1530 / adjusted.shift(1) - 1            # the mistake: A looks up 4%
+    assert move["A"].iloc[1] > move["B"].iloc[1]
