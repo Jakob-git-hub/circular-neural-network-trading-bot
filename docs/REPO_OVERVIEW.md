@@ -8,8 +8,8 @@ For design intent see `ARCHITECTURE.md`; for the roadmap see `PROFITABILITY_REVI
 A research prototype (PyTorch, CPU) of a recurrent graph network for trading.
 Neurons are nodes in one dense `N x N` weight matrix split into "lobes". Market
 features are projected onto all neurons, activity diffuses for T steps, and the
-last lobe is read out as a next-bar return and a direction logit. There is no
-broker or live-trading code; everything is backtesting. Despite the file name,
+last lobe is read out as a next-bar return and a direction logit. Its own code has no
+broker access; paper trading lives in `dashboard/`. Despite the file name,
 `cnn.py` is not a convolutional network (CNN = Circular Neural Network).
 
 ## Layout
@@ -44,10 +44,11 @@ broker or live-trading code; everything is backtesting. Despite the file name,
 | `scripts/fetch_massive.py`, `massive_reversal.py` | Second data source and cross-check |
 | `scripts/alpaca_spreads.py`, `alpaca_reversal.py` | Real spreads and the ten-year reversal test |
 | `scripts/transformer.py`, `transformer_big.py` | Transformer models for the 15:30 trade |
-| `dashboard/` | Local web dashboard |
+| `dashboard/` | Local web dashboard and Alpaca paper trading |
+| `trading_models/` | Models the dashboard can trade, one file each |
 | `experiments/sweep_all.py` | Walk-forward grid: MLP and four circular-net training methods on real assets |
 | `experiments/optimize_best.py` | MLP hyperparameter grid |
-| `tests/` | 76 smoke and regression tests |
+| `tests/` | 116 smoke and regression tests |
 | `docs/` | Architecture, profitability review, this overview |
 
 ### Large files in the root
@@ -596,17 +597,40 @@ features known at 15:30) trained on 135 ETFs from Alpaca, tested walk-forward on
 
 ## Local dashboard
 
-```bash
-pip install pandas numpy yfinance
-python -m dashboard.app --download   # first run; later runs can drop the flag
-```
+`start.command` on a Mac, or `pip install -r dashboard/requirements.txt` and
+`python -m dashboard.app`, then http://127.0.0.1:8050. It listens on your
+computer only.
 
-Then open http://127.0.0.1:8050. It compares the strategies (statistics, growth,
-falls from peak, yearly returns, current holdings), lets you change the trading
-cost and period, and shows the paper-trading records and these notes. It listens
-on your computer only and places no orders. Prices are kept in `data/`, which is
-not committed. The transformer and 15:30 results are not in it: they need your
-data-provider keys.
+**Trade** connects models to an Alpaca paper account.
+
+- `trading_models/*.py` holds the models: one file, one `predict(data)` that
+  returns a number per symbol. `_template.py` explains the inputs. Files are run
+  in a separate process each time, so edits need no restart.
+- `OUTPUT = "scores"` lets the dashboard pick trades (best N, best and worst N,
+  or sized by score); `"weights"` are used as shares of the budget.
+- A preview shows every order. Sending is refused if the market is closed, the
+  preview is over 10 minutes old, orders are still open or positions changed.
+- Orders are whole-share market orders, now or in the closing auction (accepted
+  until 15:50 New York). Alpaca refuses an order that crosses from long to short,
+  so a flip first closes at the market price, also in closing-auction mode.
+- Only symbols the dashboard traded, or the model names, are touched.
+- Automatic trading is off by default. It trades once a day, a chosen number of
+  minutes before the close, and needs the computer awake.
+- Current prices come from IEX, the free real-time feed, so a rarely traded ETF
+  can have an old price; history is consolidated (SIP).
+- Prices, keys, settings and the full record of each run (scores included) are in
+  `data/trading/`, which is not committed. The live-account address is not in the
+  code.
+- `reversal_1530.py` reproduces `paper_reversal.py`: for 2026-12-29 it chose the
+  same 30 ETFs with weights correlated 0.99995 (Alpaca instead of Yahoo closes).
+
+Paper fills ignore price impact, and there are no borrowing fees or dividends.
+
+**Model tests** shows `model_tests/results.jsonl`, one JSON line per tested model,
+failures included. The fields are listed in `dashboard/model_tests.py`.
+
+**Backtests** compares the rule-based strategies on Yahoo prices, downloaded from
+that tab. **Signal log** shows the records described next.
 
 ## Paper trading
 

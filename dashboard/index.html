@@ -1,16 +1,23 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="token" content="__TOKEN__">
 <title>Strategy dashboard</title>
 <style>
 :root{color-scheme:light;--bg:#f6f6f6;--card:#fff;--ink:#191919;--mute:#666;--line:#e3e3e3;
---s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--neg:#ec4647}
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--neg:#ec4647;--edge:#c2c2c2;--fill:#1b64be;--link:#1b64be}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--ink:#efefef;--mute:#9c9c9c;--line:#2e2e2e;
---s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--neg:#eb6263}}
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--neg:#eb6263;--edge:#474747;--fill:#2370cd;--link:#6aabf1}}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 main{max-width:1080px;margin:0 auto;padding:16px}h1{font-size:20px;margin:4px 0}h2{font-size:15px;margin:0 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}
-.mute{color:var(--mute)}nav button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
-nav button[aria-pressed=true]{border-color:var(--ink);font-weight:600}
+.mute{color:var(--mute)}button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--edge);border-radius:6px;padding:7px 12px;min-height:36px}
+button{cursor:pointer}button:hover,select:hover,input:hover{border-color:var(--mute)}button:active{background:var(--bg)}button:disabled{opacity:.5;cursor:default}
+select{appearance:none;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(-45deg,transparent 50%,var(--mute) 50%);background-size:5px 5px;background-position:right 15px center,right 10px center;background-repeat:no-repeat}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}a{color:var(--link)}summary{cursor:pointer;padding:6px 0;border-radius:4px}
+button.main{background:var(--fill);border-color:var(--fill);color:#fff;font-weight:600}button.main:hover{filter:brightness(1.1)}
+nav{display:flex;flex-wrap:wrap;gap:4px 20px;margin:12px 0 16px;border-bottom:1px solid var(--line)}
+nav button{border:0;border-radius:0;background:none;padding:8px 0;color:var(--mute);border-bottom:2px solid transparent;margin-bottom:-1px}nav button:hover{color:var(--ink)}
+nav button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--ink);font-weight:600}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
@@ -19,20 +26,36 @@ tbody tr.pick{cursor:pointer}tbody tr[aria-selected=true]{background:var(--bg);f
 svg{width:100%;height:auto;display:block}svg text{fill:var(--mute);font-size:11px}
 .grid{stroke:var(--line);stroke-width:1}.tip{min-height:20px;color:var(--mute);font-variant-numeric:tabular-nums}
 .scroll{max-height:340px;overflow:auto}pre{white-space:pre-wrap;font-size:12.5px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stats b{display:block;font-size:22px;font-weight:600}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin:12px 0}.fields label{display:grid;gap:4px;align-content:start}
+.fields input,.fields select{width:100%}.note{border-left:3px solid var(--s4);padding:4px 10px;margin:8px 0}.bad{border-color:var(--neg)}.good{border-color:var(--s6)}
+.wide{overflow-x:auto}#decision>.scroll{max-height:none}#decision>.wide td:last-child,#decision>.wide th:last-child{text-align:left}.stats{margin:16px 0 20px}.sub{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}#minutes{width:76px}.foot{margin:16px 2px}
+.choices{display:flex;flex-wrap:wrap;gap:8px}.choices input{position:absolute;opacity:0}.choices label{position:relative}.choices span{display:block;padding:7px 12px;border:1px solid var(--edge);border-radius:6px;cursor:pointer}
+.choices input:checked+span{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);font-weight:600}.choices input:focus-visible+span{outline:2px solid var(--s1);outline-offset:2px}
+#back.empty>:not(#nodata){display:none}#use{margin:6px 0 12px}.send{margin:12px 0}#ruleset{margin:0 0 12px}#about{margin:8px 0}
+.track{display:inline-block;position:relative;width:120px;height:10px;vertical-align:middle}.track i{position:absolute;top:0;bottom:0;border-radius:2px}
+.track:before{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--mute)}
+td.l,th.l{text-align:left}code{font-size:12.5px}[hidden]{display:none!important}
 label.key{cursor:pointer;margin-right:12px;white-space:nowrap}
 </style></head><body><main>
 <h1>Strategy dashboard</h1>
-<div class="mute">Backtests on past prices, not a forecast. Long-only results are above the T-bill rate. No orders are placed.</div>
-<nav class="row card">
-  <button data-tab="back" aria-pressed="true">Backtests</button>
-  <button data-tab="paper" aria-pressed="false">Paper trading</button>
+<div class="mute">Alpaca paper account only, no real money.</div>
+<nav>
+  <button data-tab="trade" aria-pressed="true">Trade</button>
+  <button data-tab="back" aria-pressed="false">Backtests</button>
+  <button data-tab="paper" aria-pressed="false">Signal log</button>
   <button data-tab="notes" aria-pressed="false">Research notes</button>
-  <span style="flex:1"></span>
+  <button data-tab="tests" aria-pressed="false">Model tests</button>
+</nav>
+<section id="trade"></section>
+<section id="tests" hidden></section>
+<section id="back" class="empty" hidden>
+  <div class="card" id="nodata" hidden><p id="nodatatext"></p><button id="getdata">Download backtest prices</button></div>
+  <div class="mute">Backtests on past prices, not a forecast. Long-only results are above the T-bill rate.</div>
+  <div class="row" style="margin-top:12px">
   <label>Cost per trade (bp) <input id="cost" type="number" min="0" max="100" step="0.5" value="1" style="width:80px"></label>
   <label>From <input id="start" type="date" value="2008-01-01"></label>
-  <label>To <input id="end" type="date" value="2099-12-31"></label>
-</nav>
-<section id="back">
+  <label>To <input id="end" type="date" title="Empty means the newest day"></label></div>
   <div class="card"><h2>All strategies</h2><div class="mute" id="through"></div>
     <table id="summary"><thead><tr><th>Strategy</th><th>Sharpe</th><th>Return/yr</th><th>Volatility</th><th>Worst fall</th><th>Traded/yr</th></tr></thead><tbody></tbody></table></div>
   <div class="card"><h2>Growth of 1 (log scale)</h2><div id="keys"></div><div class="tip" id="tipW"></div><div id="wealth"></div></div>
@@ -50,10 +73,10 @@ const pct=(v,d=1)=>v==null?"–":(v*100).toFixed(d)+"%", num=v=>v==null?"–":v.
 let data=null, pick="hold", hidden=new Set();
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const query=()=>new URLSearchParams({cost:$("#cost").value,start:$("#start").value,end:$("#end").value});
-async function get(path){const r=await fetch(path),j=await r.json();if(!r.ok)throw new Error(j.error);return j}
+async function get(path){const r=await fetch(path),j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error),{busy:j.busy,status:r.status});return j}
 
 function lines(box,tip,series,{log=false,fmt=num}={}){
-  const W=1000,H=280,L=52,R=8,T=8,B=22; box.innerHTML="";
+  const W=1000,H=280,L=66,R=8,T=8,B=22; box.innerHTML="";
   series=series.filter(s=>s.points.length>1); if(!series.length){tip.textContent="No data in this period.";return}
   const t=d=>Date.parse(d), f=v=>log?Math.log(v):v;
   const xs=series.flatMap(s=>[t(s.points[0][0]),t(s.points.at(-1)[0])]), x0=Math.min(...xs), x1=Math.max(...xs);
@@ -61,7 +84,7 @@ function lines(box,tip,series,{log=false,fmt=num}={}){
   const X=v=>L+(v-x0)/(x1-x0||1)*(W-L-R), Y=v=>T+(y1-v)/(y1-y0)*(H-T-B);
   let s="";
   for(let i=0;i<=4;i++){const v=y0+(y1-y0)*i/4;s+=`<line class="grid" x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${fmt(log?Math.exp(v):v)}</text>`}
-  for(let i=0;i<=5;i++){const v=x0+(x1-x0)*i/5;s+=`<text x="${X(v)}" y="${H-6}" text-anchor="${i==0?"start":i==5?"end":"middle"}">${new Date(v).toISOString().slice(0,7)}</text>`}
+  for(let i=0;i<=5;i++){const v=x0+(x1-x0)*i/5;s+=`<text x="${X(v)}" y="${H-6}" text-anchor="${i==0?"start":i==5?"end":"middle"}">${new Date(v).toISOString().slice(0,x1-x0<2e10?10:7)}</text>`}
   for(const q of series)s+=`<polyline fill="none" stroke="${q.color}" stroke-width="2" stroke-linejoin="round" points="${q.points.map(p=>X(t(p[0])).toFixed(1)+","+Y(f(p[1])).toFixed(1)).join(" ")}"/>`;
   s+=`<line id="cur" class="grid" y1="${T}" y2="${H-B}" x1="-9" x2="-9" style="stroke:var(--mute)"/>`;
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
@@ -96,14 +119,19 @@ async function one(){
   $("#pos tbody").innerHTML=d.positions.map(([t,w])=>`<tr><td>${esc(t)}</td><td>${pct(w,2)}</td></tr>`).join("");
 }
 async function load(){
-  try{data=await get("/api/overview?"+query())}catch(e){$("#through").textContent=e.message;return}
+  try{data=await get("/api/overview?"+query())}catch(e){
+    if(e.status!==409){$("#through").textContent=e.message;return}
+    $("#nodata").hidden=false;$("#nodatatext").textContent=e.message;$("#getdata").hidden=e.busy;
+    if(e.busy)setTimeout(load,3000);return}
+  $("#nodata").hidden=true;$("#back").classList.remove("empty");
   $("#through").textContent=`Prices through ${data.through}. Click a row for its detail.`;
   $("#keys").innerHTML=data.strategies.map(s=>`<label class="key"><input type="checkbox" data-id="${s.id}" ${hidden.has(s.id)?"":"checked"}> <span class="dot" style="background:${colour(s.id)}"></span>${esc(s.name)}</label>`).join("");
   document.querySelectorAll("#keys input").forEach(c=>c.onchange=()=>{c.checked?hidden.delete(c.dataset.id):hidden.add(c.dataset.id);chart()});
   table();chart();one();
 }
 async function paper(){
-  const p=await get("/api/paper"), r=p.reversal, t=p.trend, last=r.records.at(-1);
+  let p;try{p=await get("/api/paper")}catch(e){$("#paper").innerHTML=`<div class="card">${esc(e.message)} The signal log is scored with them: see the Backtests tab.</div>`;return}
+  const r=p.reversal, t=p.trend, last=r.records.at(-1);
   const tbl=(head,rows)=>`<div class="scroll"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   let h=`<div class="card"><h2>Daily reversal</h2><div class="mute">${r.records.length} records, ${r.scored.length} scored. Too few days say nothing about skill.</div>`;
   h+=r.scored.length?tbl(["Day","Before costs","At 1 bp"],r.scored.map(x=>[x[0],pct(x[1],2),pct(x[2],2)])):"<p>No record has a finished next day in the downloaded prices yet.</p>";
@@ -112,12 +140,37 @@ async function paper(){
   h+=t.scored.length?tbl(["Day",...t.columns],t.scored.map(x=>[x[0],...x.slice(1).map(v=>pct(v,2))])):"<p>No trading day has finished since the first record.</p>";
   $("#paper").innerHTML=h+"</div>";
 }
+let testPick=null;
+async function tests(){
+  const box=$("#tests");let t;try{t=await get("/api/tests")}catch(e){box.innerHTML=`<div class="card">${esc(e.message)}</div>`;return}
+  const rows=t.results, passed=rows.filter(r=>r.passed).length;
+  let h=`<div class="card"><h2>Model tests</h2><div class="mute">Every model gets the same test, after trading costs. Trying many models produces some lucky winners, so failed attempts are listed too.</div>`;
+  h+=t.problems.map(p=>`<div class="note bad">${esc(p)}</div>`).join("");
+  if(!rows.length){box.innerHTML=h+"<p>No model has been tested yet. Results appear here once they are added to <code>model_tests/results.jsonl</code>.</p></div>";return}
+  const one=rows.find(r=>r.id===testPick)||rows[0];testPick=one.id;
+  h+=`<p>${rows.length} attempt${rows.length>1?"s":""}, ${passed} passed.</p><div class="wide"><table><thead><tr><th>Model</th><th class="l">Result</th><th>Sharpe</th><th>Return/yr</th><th>Worst fall</th><th>Traded/yr</th><th>Tested</th></tr></thead><tbody>`;
+  h+=rows.map(r=>`<tr class="pick" data-id="${esc(r.id)}" tabindex="0" aria-selected="${r===one}"><td>${esc(r.name)}</td><td class="l">${r.passed?"✓ Passed":"✕ Did not pass"}</td><td>${num(r.stats.sharpe)}</td><td>${pct(r.stats.annual)}</td><td>${pct(r.stats.drawdown)}</td><td>${r.stats.turnover==null?"–":r.stats.turnover.toFixed(0)+"×"}</td><td>${esc(r.tested_on)}</td></tr>`).join("")+"</tbody></table></div></div>";
+  h+=`<div class="card"><h2>${esc(one.name)}</h2><div class="mute">${esc([one.kind,one.period&&one.period.join(" to "),one.costs].filter(Boolean).join(" · "))}</div>`;
+  if(one.reason)h+=`<div class="note ${one.passed?"good":""}">${one.passed?"Passed":"Did not pass"}: ${esc(one.reason)}</div>`;
+  h+="<!--use-->";const cmp=[[one.name,one.stats],...Object.entries(one.benchmarks||{})];
+  if(cmp.length>1)h+=`<div class="wide"><table><thead><tr><th>Same days</th><th>Sharpe</th><th>Return/yr</th><th>Worst fall</th></tr></thead><tbody>${cmp.map(([n,s])=>`<tr><td>${esc(n)}</td><td>${num(s.sharpe)}</td><td>${pct(s.annual)}</td><td>${pct(s.drawdown)}</td></tr>`).join("")}</tbody></table></div>`;
+  if(one.versus_reversal)h+=`<p>Sharpe minus the daily reversal's, 95% range: ${one.versus_reversal.map(num).join(" to ")}.</p>`;
+  if(one.notes)h+=`<p class="mute">${esc(one.notes)}</p>`;
+  if(one.growth)h+=`<h2 style="margin-top:12px">Growth of 1 (log scale)</h2><div class="tip" id="tipG"></div><div id="growth"></div>`;
+  const use=one.connected?`<button id="use" class="${one.passed?"main":""}">${one.passed?"Use for paper trading":"Open in the Trade tab"}</button>`:`<p class="mute">Not connected for trading: no file for it in trading_models.</p>`;h=h.replace("<!--use-->",use);
+  box.innerHTML=h+"</div>";
+  if(one.growth)lines($("#growth"),$("#tipG"),[{name:one.name,color:"var(--s1)",points:one.growth}],{log:true});
+  if($("#use"))$("#use").onclick=()=>{document.querySelector("[data-tab=trade]").click();window.useModel(one.connected)};
+  box.querySelectorAll("tr.pick").forEach(r=>r.onclick=r.onkeydown=e=>{if(e.type==="keydown"&&e.key!=="Enter")return;testPick=r.dataset.id;tests()});
+}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=async()=>{
   document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-pressed",x===b));
-  for(const id of ["back","paper","notes"])$("#"+id).hidden=id!==b.dataset.tab;
+  for(const id of ["trade","tests","back","paper","notes"])$("#"+id).hidden=id!==b.dataset.tab;
+  if(b.dataset.tab==="back"&&!data)load();
+  if(b.dataset.tab==="tests")tests();
   if(b.dataset.tab==="paper")paper();
   if(b.dataset.tab==="notes")$("#text").textContent=(await get("/api/notes")).text;
 });
 ["#cost","#start","#end"].forEach(s=>$(s).onchange=load);
-load();
-</script></body></html>
+$("#getdata").onclick=async()=>{await fetch("/api/backtests/download",{method:"POST",headers:{"X-Token":document.querySelector("meta[name=token]").content},body:"{}"});load()};
+</script><script src="/trade.js"></script></body></html>
