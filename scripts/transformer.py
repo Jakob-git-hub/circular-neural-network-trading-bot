@@ -36,6 +36,7 @@ from fetch_etf_panel import EXTRA, FRESH, HOLDOUT, TICKERS
 ALL = sorted(set(TICKERS) | set(EXTRA) | set(HOLDOUT) | set(FRESH))
 FOLDS = (2019, 2021, 2023, 2025)
 SEQ = 20
+MIN_VOL = 0.0015     # daily; below this a fund is cash-like and is not learned from
 START, END = "2016-01-04", "2026-12-29"
 
 
@@ -136,7 +137,9 @@ def make_features(d: dict) -> tuple[np.ndarray, list[str], np.ndarray, np.ndarra
     names = list(f)
     x = np.stack([f[n].reindex(columns=close.columns).to_numpy(np.float32) for n in names], axis=2)
     ahead = close.shift(-1) / close - 1
-    y = across(ahead / (vol + 1e-9)).clip(-4, 4).to_numpy(np.float32)
+    # dividing a cash fund's steady interest by its tiny volatility looks like
+    # skill, so such funds have no target
+    y = across((ahead / (vol + 1e-9)).where(vol >= MIN_VOL)).clip(-4, 4).to_numpy(np.float32)
     valid = (now.notna() & prior.notna() & vol.notna() & d["open"].notna()).to_numpy()
     return np.nan_to_num(x, posinf=0.0, neginf=0.0), names, y, valid
 

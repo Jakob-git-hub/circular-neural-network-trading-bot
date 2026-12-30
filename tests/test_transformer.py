@@ -64,3 +64,11 @@ def test_extra_indicators_and_joined_groups_ignore_the_future():
     b = join(*later)[0]
     np.testing.assert_array_equal(a[:301], b[:301])
     assert n_etf == 3 and a.shape[1:] == (6, len(names))
+
+
+def test_cash_like_funds_have_no_target():
+    d = _data()
+    calm = pd.Series(100 * 1.0001 ** np.arange(len(d["close"])), d["close"].index)
+    d["close"]["B"] = calm
+    y, valid = make_features(d)[2:]
+    assert np.isnan(y[-10, 2]) and np.isfinite(y[-10, :2]).all() and valid[-10, 2]
