@@ -47,3 +47,20 @@ def test_day_summary_stops_at_1530():
     row = summarise_day(half).iloc[0]
     assert (row["open"], row["p15"], row["p1530"]) == (1, 5, 6)
     assert (row["high"], row["low"], row["volume"]) == (7, 1, 30)
+
+
+def test_extra_indicators_and_joined_groups_ignore_the_future():
+    from scripts.transformer_big import join
+
+    etfs = _data(0)
+    stocks = {k: v.rename(columns={"SPY": "X", "A": "Y", "B": "Z"}) for k, v in _data(1).items()}
+    later = [{k: v.copy() for k, v in g.items()} for g in (etfs, stocks)]
+    for g in later:
+        g["close"].iloc[300:] *= 1.07
+        g["day_volume"].iloc[300:] *= 3
+        for k in ("open", "p10", "p15", "p1530", "high", "low", "volume"):
+            g[k].iloc[301:] *= 1.05
+    a, names, _, _, n_etf, _ = join(etfs, stocks)
+    b = join(*later)[0]
+    np.testing.assert_array_equal(a[:301], b[:301])
+    assert n_etf == 3 and a.shape[1:] == (6, len(names))
